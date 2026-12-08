@@ -1,0 +1,246 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helper Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'cantikachandra61@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isNum(val) {
+      return val is int || val is float;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'preferredMode', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'preferredMode', 'campusPreference', 'createdAt', 'updatedAt'])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.preferredMode in ['mahasiswa', 'pemilik']
+        && (!('campusPreference' in data) || (data.campusPreference is string && data.campusPreference.size() <= 80))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFavorite(data, placeId) {
+      return data.keys().hasAll(['placeId', 'createdAt'])
+        && data.keys().hasOnly(['placeId', 'createdAt'])
+        && data.placeId == placeId
+        && isValidId(data.placeId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPlace(data, placeId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'name', 'category', 'city', 'campusArea', 'address',
+          'lat', 'lng', 'distanceKm', 'priceMin', 'priceMax', 'openHours', 'isOpen',
+          'crowdLevel', 'cleanlinessRating', 'comfortRating', 'atmosphere',
+          'hasWifi', 'studyFriendly', 'hasOutlets', 'hasAc', 'isVerified',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'name', 'category', 'city', 'campusArea', 'address',
+          'googlePlaceId', 'lat', 'lng', 'distanceKm', 'priceMin', 'priceMax', 'openHours', 'isOpen',
+          'crowdLevel', 'cleanlinessRating', 'comfortRating', 'atmosphere',
+          'hasWifi', 'studyFriendly', 'hasOutlets', 'hasAc', 'isVerified',
+          'coverImage', 'description', 'createdAt', 'updatedAt'
+        ])
+        && data.id == placeId
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && data.category in ['Kafe Belajar', 'Warung Makan', 'Kedai Kopi', 'Kantin & Rice Bowl', 'Mie & Bakso']
+        && data.city in ['Malang', 'Surabaya']
+        && data.campusArea is string && data.campusArea.size() >= 2 && data.campusArea.size() <= 80
+        && data.address is string && data.address.size() >= 5 && data.address.size() <= 200
+        && (!('googlePlaceId' in data) || (data.googlePlaceId is string && data.googlePlaceId.size() <= 120))
+        && isNum(data.lat) && data.lat >= -90 && data.lat <= 90
+        && isNum(data.lng) && data.lng >= -180 && data.lng <= 180
+        && isNum(data.distanceKm) && data.distanceKm >= 0 && data.distanceKm <= 50
+        && isNum(data.priceMin) && data.priceMin >= 1000 && data.priceMin <= 500000
+        && isNum(data.priceMax) && data.priceMax >= data.priceMin && data.priceMax <= 1000000
+        && data.openHours is string && data.openHours.size() >= 3 && data.openHours.size() <= 60
+        && data.isOpen is bool
+        && data.crowdLevel in ['Sepi', 'Sedang', 'Ramai']
+        && isNum(data.cleanlinessRating) && data.cleanlinessRating >= 1 && data.cleanlinessRating <= 5
+        && isNum(data.comfortRating) && data.comfortRating >= 1 && data.comfortRating <= 5
+        && data.atmosphere is string && data.atmosphere.size() >= 2 && data.atmosphere.size() <= 80
+        && data.hasWifi is bool
+        && data.studyFriendly is bool
+        && data.hasOutlets is bool
+        && data.hasAc is bool
+        && data.isVerified is bool
+        && (!('coverImage' in data) || (data.coverImage is string && data.coverImage.size() <= 300))
+        && (!('description' in data) || (data.description is string && data.description.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMenuItem(data, placeId) {
+      return data.keys().hasAll([
+          'placeId', 'ownerId', 'name', 'category', 'price',
+          'isRecommended', 'isAvailable', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'placeId', 'ownerId', 'name', 'category', 'price', 'description',
+          'isRecommended', 'isAvailable', 'createdAt', 'updatedAt'
+        ])
+        && data.placeId == placeId
+        && isValidId(data.placeId)
+        && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && data.category in ['Makanan Berat', 'Minuman & Kopi', 'Camilan', 'Paket Hemat']
+        && isNum(data.price) && data.price >= 1000 && data.price <= 500000
+        && (!('description' in data) || (data.description is string && data.description.size() <= 200))
+        && data.isRecommended is bool
+        && data.isAvailable is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll([
+          'placeId', 'authorId', 'authorName', 'crowdLevel',
+          'cleanlinessRating', 'comfortRating', 'wifiQuality', 'note', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'placeId', 'authorId', 'authorName', 'crowdLevel',
+          'cleanlinessRating', 'comfortRating', 'wifiQuality', 'note', 'createdAt'
+        ])
+        && isValidId(data.placeId)
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60
+        && data.crowdLevel in ['Sepi', 'Sedang', 'Ramai']
+        && isNum(data.cleanlinessRating) && data.cleanlinessRating >= 1 && data.cleanlinessRating <= 5
+        && isNum(data.comfortRating) && data.comfortRating >= 1 && data.comfortRating <= 5
+        && data.wifiQuality in ['Cepat', 'Cukup', 'Lambat', 'Tidak Ada']
+        && data.note is string && data.note.size() >= 3 && data.note.size() <= 300
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. User Profiles (Strict PII / Role Isolation)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+      allow create: if isValidId(userId) && isVerifiedUser() && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isVerifiedUser() && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'preferredMode', 'campusPreference', 'updatedAt']);
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // 2. Student Saved Favorites
+      match /favorites/{placeId} {
+        allow get: if isValidId(userId) && isValidId(placeId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(placeId) && isVerifiedUser() && isOwner(userId)
+          && isValidFavorite(incoming(), placeId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(placeId) && isOwner(userId);
+      }
+    }
+
+    // 3. Places (Public Directory, Owner-Controlled Writes)
+    match /places/{placeId} {
+      allow get: if isValidId(placeId);
+      allow list: if true;
+      allow create: if isValidId(placeId) && isVerifiedUser()
+        && isValidPlace(incoming(), placeId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(placeId) && isVerifiedUser()
+        && isValidPlace(incoming(), placeId)
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'category', 'city', 'campusArea', 'address', 'googlePlaceId',
+          'lat', 'lng', 'distanceKm', 'priceMin', 'priceMax', 'openHours', 'isOpen',
+          'crowdLevel', 'cleanlinessRating', 'comfortRating', 'atmosphere',
+          'hasWifi', 'studyFriendly', 'hasOutlets', 'hasAc', 'isVerified',
+          'coverImage', 'description', 'updatedAt'
+        ]);
+      allow delete: if isValidId(placeId) && isVerifiedUser() && (existing().ownerId == request.auth.uid || isAdmin());
+
+      // 4. Menus Subcollection (Master Gate via Parent Place Owner)
+      match /menus/{menuId} {
+        allow get: if isValidId(placeId) && isValidId(menuId);
+        allow list: if isValidId(placeId);
+        allow create: if isValidId(placeId) && isValidId(menuId) && isVerifiedUser()
+          && isValidMenuItem(incoming(), placeId)
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/places/$(placeId))
+          && (get(/databases/$(database)/documents/places/$(placeId)).data.ownerId == request.auth.uid || isAdmin());
+        allow update: if isValidId(placeId) && isValidId(menuId) && isVerifiedUser()
+          && isValidMenuItem(incoming(), placeId)
+          && incoming().placeId == existing().placeId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'category', 'price', 'description', 'isRecommended', 'isAvailable', 'updatedAt'
+          ])
+          && exists(/databases/$(database)/documents/places/$(placeId))
+          && (get(/databases/$(database)/documents/places/$(placeId)).data.ownerId == request.auth.uid || isAdmin());
+        allow delete: if isValidId(placeId) && isValidId(menuId) && isVerifiedUser()
+          && exists(/databases/$(database)/documents/places/$(placeId))
+          && (get(/databases/$(database)/documents/places/$(placeId)).data.ownerId == request.auth.uid || isAdmin());
+      }
+    }
+
+    // 5. Student Condition Reports (Public Read, Verified Author Create)
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId);
+      allow list: if true;
+      allow create: if isValidId(reportId) && isVerifiedUser()
+        && isValidReport(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(reportId) && isVerifiedUser() && (existing().authorId == request.auth.uid || isAdmin());
+    }
+  }
+}

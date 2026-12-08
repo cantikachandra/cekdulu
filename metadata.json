@@ -1,0 +1,6 @@
+{
+  "name": "CekDulu",
+  "description": "Portal informasi tempat makan dan kafe sekitar kampus di Malang & Surabaya untuk mahasiswa dan pelaku usaha, lengkap dengan peta Google Maps interaktif, filter budget, keramaian, fasilitas belajar, dan manajemen menu.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

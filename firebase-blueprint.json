@@ -1,0 +1,344 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private workspace preferences for a CekDulu user (student or cafe/warung owner).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "preferredMode": {
+          "type": "string",
+          "enum": ["mahasiswa", "pemilik"]
+        },
+        "campusPreference": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "preferredMode", "createdAt", "updatedAt"]
+    },
+    "UserFavorite": {
+      "title": "UserFavorite",
+      "description": "Saved eatery bookmark owned by a student user.",
+      "type": "object",
+      "properties": {
+        "placeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["placeId", "createdAt"]
+    },
+    "Place": {
+      "title": "Place",
+      "description": "Campus-area eatery, cafe, or warung managed by an owner or directory entry.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Kafe Belajar", "Warung Makan", "Kedai Kopi", "Kantin & Rice Bowl", "Mie & Bakso"]
+        },
+        "city": {
+          "type": "string",
+          "enum": ["Malang", "Surabaya"]
+        },
+        "campusArea": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "address": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 200
+        },
+        "googlePlaceId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lng": {
+          "type": "number"
+        },
+        "distanceKm": {
+          "type": "number"
+        },
+        "priceMin": {
+          "type": "number"
+        },
+        "priceMax": {
+          "type": "number"
+        },
+        "openHours": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 60
+        },
+        "isOpen": {
+          "type": "boolean"
+        },
+        "crowdLevel": {
+          "type": "string",
+          "enum": ["Sepi", "Sedang", "Ramai"]
+        },
+        "cleanlinessRating": {
+          "type": "number"
+        },
+        "comfortRating": {
+          "type": "number"
+        },
+        "atmosphere": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "hasWifi": {
+          "type": "boolean"
+        },
+        "studyFriendly": {
+          "type": "boolean"
+        },
+        "hasOutlets": {
+          "type": "boolean"
+        },
+        "hasAc": {
+          "type": "boolean"
+        },
+        "isVerified": {
+          "type": "boolean"
+        },
+        "coverImage": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "name",
+        "category",
+        "city",
+        "campusArea",
+        "address",
+        "lat",
+        "lng",
+        "distanceKm",
+        "priceMin",
+        "priceMax",
+        "openHours",
+        "isOpen",
+        "crowdLevel",
+        "cleanlinessRating",
+        "comfortRating",
+        "atmosphere",
+        "hasWifi",
+        "studyFriendly",
+        "hasOutlets",
+        "hasAc",
+        "isVerified",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MenuItem": {
+      "title": "MenuItem",
+      "description": "Menu item belonging to a Place subcollection, managed strictly by the place owner.",
+      "type": "object",
+      "properties": {
+        "placeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Makanan Berat", "Minuman & Kopi", "Camilan", "Paket Hemat"]
+        },
+        "price": {
+          "type": "number"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "isRecommended": {
+          "type": "boolean"
+        },
+        "isAvailable": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "placeId",
+        "ownerId",
+        "name",
+        "category",
+        "price",
+        "isRecommended",
+        "isAvailable",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudentReport": {
+      "title": "StudentReport",
+      "description": "Student-contributed condition report (crowd level, cleanliness, comfort, WiFi quality).",
+      "type": "object",
+      "properties": {
+        "placeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "crowdLevel": {
+          "type": "string",
+          "enum": ["Sepi", "Sedang", "Ramai"]
+        },
+        "cleanlinessRating": {
+          "type": "number"
+        },
+        "comfortRating": {
+          "type": "number"
+        },
+        "wifiQuality": {
+          "type": "string",
+          "enum": ["Cepat", "Cukup", "Lambat", "Tidak Ada"]
+        },
+        "note": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "placeId",
+        "authorId",
+        "authorName",
+        "crowdLevel",
+        "cleanlinessRating",
+        "comfortRating",
+        "wifiQuality",
+        "note",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and workspace mode preference."
+    },
+    "/users/{userId}/favorites/{placeId}": {
+      "schema": { "$ref": "#/entities/UserFavorite" },
+      "description": "Student saved places subcollection."
+    },
+    "/places/{placeId}": {
+      "schema": { "$ref": "#/entities/Place" },
+      "description": "Publicly readable eateries, cafes, and warungs; writable only by their ownerId or admin."
+    },
+    "/places/{placeId}/menus/{menuId}": {
+      "schema": { "$ref": "#/entities/MenuItem" },
+      "description": "Menu items under a specific eatery, writable only by the parent place owner."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/StudentReport" },
+      "description": "Publicly readable student condition reports; creatable by verified users with matching authorId."
+    }
+  }
+}
