@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { collection, getDocs, limit, query } from 'firebase/firestore';
 import {
   Bookmark,
@@ -8,17 +8,26 @@ import {
   Store,
   UserCheck,
 } from 'lucide-react';
-import { AuthModal } from './components/AuthModal';
-import { CompareView } from './components/CompareView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ExploreMap } from './components/ExploreMap';
 import { FilterBar } from './components/FilterBar';
 import { GpsNearbyPanel } from './components/GpsNearbyPanel';
-import { OwnerDashboard } from './components/OwnerDashboard';
 import { PlaceCard } from './components/PlaceCard';
-import { PlaceDetailModal } from './components/PlaceDetailModal';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { GooglePlacesProvider, useGooglePlaces } from './contexts/GooglePlacesContext';
+
+const AuthModal = lazy(() =>
+  import('./components/AuthModal').then((m) => ({ default: m.AuthModal }))
+);
+const CompareView = lazy(() =>
+  import('./components/CompareView').then((m) => ({ default: m.CompareView }))
+);
+const OwnerDashboard = lazy(() =>
+  import('./components/OwnerDashboard').then((m) => ({ default: m.OwnerDashboard }))
+);
+const PlaceDetailModal = lazy(() =>
+  import('./components/PlaceDetailModal').then((m) => ({ default: m.PlaceDetailModal }))
+);
 import { db } from './lib/firebase';
 import { calculateDistanceKm } from './lib/maps';
 import type {
@@ -65,6 +74,7 @@ function CekDuluApp() {
     gmapsPlaces,
     enrichmentsById,
     nearbyLoading,
+    nearbyError,
     fetchNearbyPlaces,
     searchPlacesByText,
     enrichPlaceById,
@@ -90,6 +100,7 @@ function CekDuluApp() {
   const gpsWatchdogRef = useRef<number | null>(null);
   const userLocationRef = useRef<GpsCoordinates | null>(null);
   const gpsLoadingRef = useRef(false);
+  const didAutoRequestGpsRef = useRef(false);
 
   userLocationRef.current = userLocation;
   gpsLoadingRef.current = gpsLoading;
@@ -228,9 +239,18 @@ function CekDuluApp() {
     [applyGpsCoordinates]
   );
 
-  // Detect already-granted geolocation permission and react immediately when user grants it
+  // Automatically request / read geolocation permission on load so browser location accesses immediately
   useEffect(() => {
-    if (!('permissions' in navigator) || !navigator.permissions?.query) return;
+    if (didAutoRequestGpsRef.current) return;
+    didAutoRequestGpsRef.current = true;
+
+    if (!('geolocation' in navigator)) return;
+
+    if (!('permissions' in navigator) || !navigator.permissions?.query) {
+      requestGpsPosition(true);
+      return;
+    }
+
     let mounted = true;
     let permStatus: PermissionStatus | null = null;
 
@@ -239,8 +259,12 @@ function CekDuluApp() {
       .then((perm) => {
         if (!mounted) return;
         permStatus = perm;
-        if (perm.state === 'granted') {
+        if (perm.state === 'granted' || perm.state === 'prompt') {
           requestGpsPosition(true);
+        } else if (perm.state === 'denied') {
+          setGpsError(
+            'Izin akses lokasi ditolak di browser. Aktifkan izin lokasi pada ikon gembok/pengaturan browser lalu klik Aktifkan GPS, atau pilih area di bawah.'
+          );
         }
         perm.onchange = () => {
           if (mounted && perm.state === 'granted' && !userLocationRef.current && !gpsLoadingRef.current) {
@@ -249,7 +273,9 @@ function CekDuluApp() {
         };
       })
       .catch(() => {
-        // Ignore browsers without Permissions API support for geolocation
+        if (mounted) {
+          requestGpsPosition(true);
+        }
       });
 
     return () => {
@@ -617,10 +643,18 @@ function CekDuluApp() {
         </section>
 
         {workspaceMode === 'pemilik' ? (
-          <OwnerDashboard
-            onPlacesChanged={() => void loadDirectoryData()}
-            onPreviewPlace={(place) => setDetailPlaceId(place.id)}
-          />
+          <Suspense
+            fallback={
+              <div className="bg-white border border-[#EADFD3] rounded-2xl p-6 text-sm text-[#6B5B51]">
+                Memuat Portal Pelaku Usaha...
+              </div>
+            }
+          >
+            <OwnerDashboard
+              onPlacesChanged={() => void loadDirectoryData()}
+              onPreviewPlace={(place) => setDetailPlaceId(place.id)}
+            />
+          </Suspense>
         ) : (
           <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -725,12 +759,15 @@ function CekDuluApp() {
                       <div className="bg-white border border-[#EADFD3] rounded-2xl p-8 text-center">
                         <p className="font-display text-base font-bold text-[#1E1611]">
                           {allPlaces.length === 0
-                            ? 'Belum Ada Tempat Makan Ditemukan'
+                            ? nearbyError
+                              ? 'Peta / Daftar Tempat Belum Dapat Dimuat'
+                              : 'Belum Ada Tempat Makan Ditemukan'
                             : 'Tidak ada tempat yang cocok dengan filtermu'}
                         </p>
                         <p className="text-xs sm:text-sm text-[#574B43] mt-1">
                           {allPlaces.length === 0
-                            ? 'Pastikan Google Maps API aktif atau gunakan kolom pencarian di atas untuk mencari kafe/warung.'
+                            ? nearbyError ||
+                              'Pastikan Google Maps API aktif atau gunakan kolom pencarian di atas untuk mencari kafe/warung.'
                             : 'Coba longgarkan batas budget, jarak, atau cari langsung di Google Maps.'}
                         </p>
                         {allPlaces.length > 0 && (
@@ -765,15 +802,23 @@ function CekDuluApp() {
             )}
 
             {studentTab === 'compare' && (
-              <CompareView
-                places={comparedPlaces}
-                userLocation={userLocation}
-                onRemove={(id) =>
-                  setCompareIds((prev) => prev.filter((item) => item !== id))
+              <Suspense
+                fallback={
+                  <div className="bg-white border border-[#EADFD3] rounded-2xl p-6 text-sm text-[#6B5B51]">
+                    Memuat perbandingan...
+                  </div>
                 }
-                onOpenDetail={(p) => setDetailPlaceId(p.id)}
-                onGoExplore={() => setStudentTab('explore')}
-              />
+              >
+                <CompareView
+                  places={comparedPlaces}
+                  userLocation={userLocation}
+                  onRemove={(id) =>
+                    setCompareIds((prev) => prev.filter((item) => item !== id))
+                  }
+                  onOpenDetail={(p) => setDetailPlaceId(p.id)}
+                  onGoExplore={() => setStudentTab('explore')}
+                />
+              </Suspense>
             )}
 
             {studentTab === 'favorites' && (
@@ -905,19 +950,23 @@ function CekDuluApp() {
       </nav>
 
       {/* Email/Password & Google Auth Modal */}
-      <AuthModal />
+      <Suspense fallback={null}>
+        <AuthModal />
+      </Suspense>
 
       {/* Detail Modal */}
       {detailPlace && (
-        <PlaceDetailModal
-          place={detailPlace}
-          userLocation={userLocation}
-          isFavorite={favoriteIds.includes(detailPlace.id)}
-          isCompared={compareIds.includes(detailPlace.id)}
-          onClose={() => setDetailPlaceId(null)}
-          onToggleFavorite={(id) => void handleToggleFavorite(id)}
-          onToggleCompare={handleToggleCompare}
-        />
+        <Suspense fallback={null}>
+          <PlaceDetailModal
+            place={detailPlace}
+            userLocation={userLocation}
+            isFavorite={favoriteIds.includes(detailPlace.id)}
+            isCompared={compareIds.includes(detailPlace.id)}
+            onClose={() => setDetailPlaceId(null)}
+            onToggleFavorite={(id) => void handleToggleFavorite(id)}
+            onToggleCompare={handleToggleCompare}
+          />
+        </Suspense>
       )}
     </div>
   );

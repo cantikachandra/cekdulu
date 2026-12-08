@@ -7,7 +7,12 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { APIProvider, useMapsLibrary } from '@vis.gl/react-google-maps';
+import {
+  APILoadingStatus,
+  APIProvider,
+  useApiLoadingStatus,
+  useMapsLibrary,
+} from '@vis.gl/react-google-maps';
 import { calculateDistanceKm, getGoogleMapsApiKey } from '../lib/maps';
 import type {
   CityName,
@@ -71,6 +76,24 @@ function isQuotaError(err: unknown): boolean {
     msg.includes('QUOTA') ||
     msg.includes('429')
   );
+}
+
+function withTimeout<T>(promise: Promise<T>, ms = 8000): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      reject(new Error('GOOGLE_PLACES_TIMEOUT'));
+    }, ms);
+    promise.then(
+      (val) => {
+        window.clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        window.clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
 }
 
 function inferCityFromAddress(address: string | null | undefined, fallback: string): string {
@@ -268,6 +291,7 @@ async function mapGooglePlaceToRecord(
 
 function PlacesApiBridge({ children }: { children: React.ReactNode }) {
   const placesLib = useMapsLibrary('places');
+  const apiStatus = useApiLoadingStatus();
 
   const [placesByRegion, setPlacesByRegion] = useState<Record<string, PlaceRecord[]>>({});
   const [activeKey, setActiveKey] = useState<string>('');
@@ -275,6 +299,15 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
   const [nearbyLoading, setNearbyLoading] = useState(false);
   const [nearbyError, setNearbyError] = useState('');
   const [enrichmentsById, setEnrichmentsById] = useState<Record<string, GoogleMapsEnrichment>>({});
+
+  useEffect(() => {
+    if (apiStatus === APILoadingStatus.FAILED || apiStatus === APILoadingStatus.AUTH_FAILURE) {
+      setNearbyLoading(false);
+      setNearbyError(
+        'Google Maps gagal dimuat pada domain ini. Periksa pembatasan HTTP Referrer API key di Google Cloud Console.'
+      );
+    }
+  }, [apiStatus]);
 
   // Deduplication guards so StrictMode / re-renders never repeat or retry failed calls
   const attemptedRegionKeysRef = useRef<Set<string>>(new Set());
@@ -315,38 +348,41 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
       try {
         const { Place, SearchNearbyRankPreference } = placesLib;
         const clampedRadius = Math.min(Math.max(radiusMeters, 300), 50000);
-        const { places } = await Place.searchNearby({
-          fields: [
-            'id',
-            'displayName',
-            'location',
-            'formattedAddress',
-            'shortFormattedAddress',
-            'googleMapsURI',
-            'photos',
-            'rating',
-            'userRatingCount',
-            'regularOpeningHours',
-            'priceLevel',
-            'primaryType',
-            'primaryTypeDisplayName',
-          ],
-          locationRestriction: {
-            center: { lat, lng },
-            radius: clampedRadius,
-          },
-          includedPrimaryTypes: ['cafe', 'coffee_shop', 'restaurant'],
-          maxResultCount: 10,
-          rankPreference: byDistance
-            ? SearchNearbyRankPreference.DISTANCE
-            : SearchNearbyRankPreference.POPULARITY,
-          language: 'id',
-          region: 'ID',
-          internalUsageAttributionIds: ['gmp_mcp_codeassist_v1_aistudio'],
-        });
+        const result = (await withTimeout(
+          Place.searchNearby({
+            fields: [
+              'id',
+              'displayName',
+              'location',
+              'formattedAddress',
+              'shortFormattedAddress',
+              'googleMapsURI',
+              'photos',
+              'rating',
+              'userRatingCount',
+              'regularOpeningHours',
+              'priceLevel',
+              'primaryType',
+              'primaryTypeDisplayName',
+            ],
+            locationRestriction: {
+              center: { lat, lng },
+              radius: clampedRadius,
+            },
+            includedPrimaryTypes: ['cafe', 'coffee_shop', 'restaurant'],
+            maxResultCount: 10,
+            rankPreference: byDistance
+              ? SearchNearbyRankPreference.DISTANCE
+              : SearchNearbyRankPreference.POPULARITY,
+            language: 'id',
+            region: 'ID',
+            internalUsageAttributionIds: ['gmp_mcp_codeassist_v1_aistudio'],
+          }),
+          8000
+        )) as { places?: GooglePlaceLike[] };
 
         const mapped = await Promise.all(
-          (places as unknown as GooglePlaceLike[]).map((p) =>
+          (result.places || []).map((p) =>
             mapGooglePlaceToRecord(p, { lat, lng }, cityHint, regionLabel)
           )
         );
@@ -451,32 +487,35 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
             ? `${trimmed} ${cityHint}`
             : trimmed;
 
-        const { places } = await Place.searchByText({
-          textQuery,
-          fields: [
-            'id',
-            'displayName',
-            'location',
-            'formattedAddress',
-            'shortFormattedAddress',
-            'googleMapsURI',
-            'photos',
-            'rating',
-            'userRatingCount',
-            'regularOpeningHours',
-            'priceLevel',
-            'primaryType',
-            'primaryTypeDisplayName',
-          ],
-          locationBias: refCenter,
-          maxResultCount: 10,
-          language: 'id',
-          region: 'ID',
-          internalUsageAttributionIds: ['gmp_mcp_codeassist_v1_aistudio'],
-        });
+        const result = (await withTimeout(
+          Place.searchByText({
+            textQuery,
+            fields: [
+              'id',
+              'displayName',
+              'location',
+              'formattedAddress',
+              'shortFormattedAddress',
+              'googleMapsURI',
+              'photos',
+              'rating',
+              'userRatingCount',
+              'regularOpeningHours',
+              'priceLevel',
+              'primaryType',
+              'primaryTypeDisplayName',
+            ],
+            locationBias: refCenter,
+            maxResultCount: 10,
+            language: 'id',
+            region: 'ID',
+            internalUsageAttributionIds: ['gmp_mcp_codeassist_v1_aistudio'],
+          }),
+          8000
+        )) as { places?: GooglePlaceLike[] };
 
         const mapped = await Promise.all(
-          (places as unknown as GooglePlaceLike[]).map((p) =>
+          (result.places || []).map((p) =>
             mapGooglePlaceToRecord(p, refCenter, cityHint, `Hasil Google Maps (${cityHint})`)
           )
         );
