@@ -126,7 +126,7 @@ export function CompareView({
                       <dd className="font-semibold text-orange-700 text-right">
                         {p.isFromGoogleMaps
                           ? `Google Maps${p.gmapsRating ? ` · ★${p.gmapsRating.toFixed(1)}` : ''}`
-                          : `${p.crowdLevel} (${p.isVerified ? 'Terverifikasi' : 'Simulasi'})`}
+                          : `${p.crowdLevel} (Terverifikasi)`}
                       </dd>
                     </div>
                     <div className="py-2 flex justify-between gap-2">

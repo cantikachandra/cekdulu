@@ -63,7 +63,7 @@ export interface PlaceRecord {
   ownerId: string;
   name: string;
   category: PlaceCategory;
-  city: CityName;
+  city: string;
   campusArea: string;
   address: string;
   googlePlaceId?: string;
@@ -86,7 +86,6 @@ export interface PlaceRecord {
   hasOutlets: boolean;
   hasAc: boolean;
   isVerified: boolean;
-  isDemoData?: boolean;
   isFromGoogleMaps?: boolean;
   gmapsTitle?: string;
   gmapsPhotoUri?: string;
@@ -96,7 +95,6 @@ export interface PlaceRecord {
   coverImage?: string;
   svgTheme?: 'warm_noodle' | 'cream_kopi';
   description?: string;
-  demoMenus?: Omit<PlaceMenuItem, 'ownerId' | 'createdAt' | 'updatedAt'>[];
   createdAt?: unknown;
   updatedAt?: unknown;
 }

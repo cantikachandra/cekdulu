@@ -154,11 +154,11 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if false;
-      allow create: if isValidId(userId) && isVerifiedUser() && isOwner(userId)
+      allow create: if isValidId(userId) && isSignedIn() && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isValidId(userId) && isVerifiedUser() && isOwner(userId)
+      allow update: if isValidId(userId) && isSignedIn() && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
@@ -170,7 +170,7 @@ service cloud.firestore {
       match /favorites/{placeId} {
         allow get: if isValidId(userId) && isValidId(placeId) && isOwner(userId);
         allow list: if isValidId(userId) && isOwner(userId);
-        allow create: if isValidId(userId) && isValidId(placeId) && isVerifiedUser() && isOwner(userId)
+        allow create: if isValidId(userId) && isValidId(placeId) && isSignedIn() && isOwner(userId)
           && isValidFavorite(incoming(), placeId)
           && incoming().createdAt == request.time;
         allow update: if false;
@@ -182,12 +182,12 @@ service cloud.firestore {
     match /places/{placeId} {
       allow get: if isValidId(placeId);
       allow list: if true;
-      allow create: if isValidId(placeId) && isVerifiedUser()
+      allow create: if isValidId(placeId) && isSignedIn()
         && isValidPlace(incoming(), placeId)
         && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isValidId(placeId) && isVerifiedUser()
+      allow update: if isValidId(placeId) && isSignedIn()
         && isValidPlace(incoming(), placeId)
         && (existing().ownerId == request.auth.uid || isAdmin())
         && incoming().id == existing().id
@@ -201,20 +201,20 @@ service cloud.firestore {
           'hasWifi', 'studyFriendly', 'hasOutlets', 'hasAc', 'isVerified',
           'coverImage', 'description', 'updatedAt'
         ]);
-      allow delete: if isValidId(placeId) && isVerifiedUser() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow delete: if isValidId(placeId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
 
       // 4. Menus Subcollection (Master Gate via Parent Place Owner)
       match /menus/{menuId} {
         allow get: if isValidId(placeId) && isValidId(menuId);
         allow list: if isValidId(placeId);
-        allow create: if isValidId(placeId) && isValidId(menuId) && isVerifiedUser()
+        allow create: if isValidId(placeId) && isValidId(menuId) && isSignedIn()
           && isValidMenuItem(incoming(), placeId)
           && incoming().ownerId == request.auth.uid
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && exists(/databases/$(database)/documents/places/$(placeId))
           && (get(/databases/$(database)/documents/places/$(placeId)).data.ownerId == request.auth.uid || isAdmin());
-        allow update: if isValidId(placeId) && isValidId(menuId) && isVerifiedUser()
+        allow update: if isValidId(placeId) && isValidId(menuId) && isSignedIn()
           && isValidMenuItem(incoming(), placeId)
           && incoming().placeId == existing().placeId
           && incoming().ownerId == existing().ownerId
@@ -225,22 +225,22 @@ service cloud.firestore {
           ])
           && exists(/databases/$(database)/documents/places/$(placeId))
           && (get(/databases/$(database)/documents/places/$(placeId)).data.ownerId == request.auth.uid || isAdmin());
-        allow delete: if isValidId(placeId) && isValidId(menuId) && isVerifiedUser()
+        allow delete: if isValidId(placeId) && isValidId(menuId) && isSignedIn()
           && exists(/databases/$(database)/documents/places/$(placeId))
           && (get(/databases/$(database)/documents/places/$(placeId)).data.ownerId == request.auth.uid || isAdmin());
       }
     }
 
-    // 5. Student Condition Reports (Public Read, Verified Author Create)
+    // 5. Student Condition Reports (Public Read, Authenticated Author Create)
     match /reports/{reportId} {
       allow get: if isValidId(reportId);
       allow list: if true;
-      allow create: if isValidId(reportId) && isVerifiedUser()
+      allow create: if isValidId(reportId) && isSignedIn()
         && isValidReport(incoming())
         && incoming().authorId == request.auth.uid
         && incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if isValidId(reportId) && isVerifiedUser() && (existing().authorId == request.auth.uid || isAdmin());
+      allow delete: if isValidId(reportId) && isSignedIn() && (existing().authorId == request.auth.uid || isAdmin());
     }
   }
 }

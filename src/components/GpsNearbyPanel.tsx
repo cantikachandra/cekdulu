@@ -11,10 +11,18 @@ interface GpsNearbyPanelProps {
   nearestSuggestions: PlaceRecord[];
   selectedPlaceId: string;
   onActivateGps: () => void;
+  onRefreshGps: () => void;
   onDisableGps: () => void;
+  onUseFallbackLocation: (coords: GpsCoordinates, label: string) => void;
   onSelectPlace: (place: PlaceRecord) => void;
   onOpenDetail: (place: PlaceRecord) => void;
 }
+
+const FALLBACK_CAMPUS_AREAS: Array<{ label: string; lat: number; lng: number }> = [
+  { label: 'Area UB Malang', lat: -7.9522, lng: 112.6139 },
+  { label: 'Area ITS Surabaya', lat: -7.2823, lng: 112.7949 },
+  { label: 'Area Unair Surabaya', lat: -7.2725, lng: 112.7581 },
+];
 
 export function GpsNearbyPanel({
   userLocation,
@@ -24,7 +32,9 @@ export function GpsNearbyPanel({
   nearestSuggestions,
   selectedPlaceId,
   onActivateGps,
+  onRefreshGps,
   onDisableGps,
+  onUseFallbackLocation,
   onSelectPlace,
   onOpenDetail,
 }: GpsNearbyPanelProps) {
@@ -53,15 +63,35 @@ export function GpsNearbyPanel({
             <p className="text-xs text-[#574B43] mt-0.5">
               {userLocation ? (
                 <span className="font-mono tabular-nums">
-                  Koordinat GPS: {userLocation.lat.toFixed(4)}, {userLocation.lng.toFixed(4)} ·
-                  Daftar diurutkan dari jarak paling dekat
+                  Koordinat: {userLocation.lat.toFixed(4)}, {userLocation.lng.toFixed(4)}
+                  {typeof userLocation.accuracy === 'number'
+                    ? ` (±${Math.round(userLocation.accuracy)} m)`
+                    : ''}{' '}
+                  · Diurutkan paling dekat
                 </span>
               ) : (
-                'Aktifkan GPS untuk menghitung jarak real-time dan memunculkan rekomendasi kafe & tempat makan terdekat di Google Maps.'
+                'Aktifkan GPS untuk mendeteksi posisimu otomatis dan menampilkan kafe serta tempat makan terdekat dari Google Maps.'
               )}
             </p>
             {gpsError && (
-              <p className="text-xs font-medium text-rose-700 mt-1">{gpsError}</p>
+              <div className="mt-2 space-y-2">
+                <p className="text-xs font-medium text-rose-700">{gpsError}</p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-[#6B5B51]">Atau pilih pusat area:</span>
+                  {FALLBACK_CAMPUS_AREAS.map((area) => (
+                    <button
+                      key={area.label}
+                      type="button"
+                      onClick={() =>
+                        onUseFallbackLocation({ lat: area.lat, lng: area.lng }, area.label)
+                      }
+                      className="px-2.5 py-1 rounded-lg border border-orange-200 bg-[#FFF7ED] text-[11px] font-medium text-orange-800 hover:bg-orange-100 cursor-pointer"
+                    >
+                      {area.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
         </div>
@@ -72,11 +102,11 @@ export function GpsNearbyPanel({
               <button
                 type="button"
                 disabled={gpsLoading}
-                onClick={onActivateGps}
+                onClick={onRefreshGps}
                 className="min-h-[40px] px-3 py-2 rounded-xl border border-[#EADFD3] bg-[#FFFBF5] text-xs font-medium text-[#1E1611] hover:border-orange-300 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
               >
                 <RefreshCw className={`w-3.5 h-3.5 text-orange-600 ${gpsLoading ? 'animate-spin' : ''}`} />
-                Perbarui GPS
+                {gpsLoading ? 'Memperbarui...' : 'Perbarui GPS'}
               </button>
               <button
                 type="button"
@@ -94,7 +124,7 @@ export function GpsNearbyPanel({
               onClick={onActivateGps}
               className="min-h-[42px] px-4 py-2 rounded-xl bg-orange-600 text-white text-xs font-semibold hover:bg-orange-700 transition-colors inline-flex items-center gap-2 cursor-pointer disabled:opacity-60 whitespace-nowrap"
             >
-              <LocateFixed className="w-4 h-4" />
+              <LocateFixed className={`w-4 h-4 ${gpsLoading ? 'animate-pulse' : ''}`} />
               {gpsLoading ? 'Mendeteksi GPS...' : 'Aktifkan GPS & Saran Terdekat'}
             </button>
           )}
@@ -109,7 +139,7 @@ export function GpsNearbyPanel({
             </p>
           ) : nearestSuggestions.length === 0 ? (
             <p className="text-xs text-[#6B5B51]">
-              Belum ada rekomendasi tempat yang ditemukan di radius sekitar lokasimu.
+              Belum ada rekomendasi tempat yang ditemukan di radius sekitar lokasimu. Coba perbesar jarak atau gunakan kolom pencarian.
             </p>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

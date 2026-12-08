@@ -37,13 +37,14 @@ interface GooglePlacesContextValue {
   fetchNearbyPlaces: (params: {
     lat: number;
     lng: number;
-    cityHint: CityName;
+    cityHint: string;
     regionLabel: string;
     radiusMeters?: number;
     byDistance?: boolean;
     cacheKey: string;
+    forceRefresh?: boolean;
   }) => Promise<void>;
-  searchPlacesByText: (queryText: string, cityHint: CityName, center?: { lat: number; lng: number }) => Promise<void>;
+  searchPlacesByText: (queryText: string, cityHint: string, center?: { lat: number; lng: number }) => Promise<void>;
   enrichPlaceById: (place: PlaceRecord) => Promise<void>;
 }
 
@@ -72,11 +73,31 @@ function isQuotaError(err: unknown): boolean {
   );
 }
 
-function inferCityFromAddress(address: string | null | undefined, fallback: CityName): CityName {
+function inferCityFromAddress(address: string | null | undefined, fallback: string): string {
   if (!address) return fallback;
+  const knownCities = [
+    'Malang',
+    'Surabaya',
+    'Sidoarjo',
+    'Batu',
+    'Jakarta',
+    'Bandung',
+    'Yogyakarta',
+    'Semarang',
+    'Surakarta',
+    'Solo',
+    'Denpasar',
+    'Bekasi',
+    'Depok',
+    'Tangerang',
+    'Bogor',
+    'Medan',
+    'Makassar',
+  ];
   const lower = address.toLowerCase();
-  if (lower.includes('surabaya')) return 'Surabaya';
-  if (lower.includes('malang')) return 'Malang';
+  for (const city of knownCities) {
+    if (lower.includes(city.toLowerCase())) return city;
+  }
   return fallback;
 }
 
@@ -140,7 +161,7 @@ function mapPriceLevel(
 async function mapGooglePlaceToRecord(
   place: GooglePlaceLike,
   center: { lat: number; lng: number },
-  cityHint: CityName,
+  cityHint: string,
   regionLabel: string
 ): Promise<PlaceRecord | null> {
   if (!place.location) return null;
@@ -228,13 +249,12 @@ async function mapGooglePlaceToRecord(
     atmosphere:
       ratingParts.length > 0
         ? ratingParts.join(' · ')
-        : 'Tempat populer sekitar lokasi dari Google Maps',
+        : 'Tempat makan & nongkrong sekitar lokasi',
     hasWifi: false,
     studyFriendly: category === 'Kafe Belajar' || category === 'Kedai Kopi',
     hasOutlets: false,
     hasAc: false,
     isVerified: false,
-    isDemoData: false,
     isFromGoogleMaps: true,
     gmapsPhotoUri: photoUri,
     gmapsPhotoAttribution: attribution,
@@ -242,7 +262,7 @@ async function mapGooglePlaceToRecord(
     gmapsUserRatingCount:
       typeof place.userRatingCount === 'number' ? place.userRatingCount : undefined,
     svgTheme: category === 'Warung Makan' ? 'warm_noodle' : 'cream_kopi',
-    description: `${title} dari Google Maps (${address}). Cek ulasan, foto asli Google Maps, dan laporan kondisi terbaru dari mahasiswa.`,
+    description: address,
   };
 }
 
@@ -269,20 +289,22 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
       radiusMeters = 2500,
       byDistance = false,
       cacheKey,
+      forceRefresh = false,
     }: {
       lat: number;
       lng: number;
-      cityHint: CityName;
+      cityHint: string;
       regionLabel: string;
       radiusMeters?: number;
       byDistance?: boolean;
       cacheKey: string;
+      forceRefresh?: boolean;
     }) => {
       setActiveKey(cacheKey);
       setActiveRegionLabel(regionLabel);
 
       if (!placesLib) return;
-      if (attemptedRegionKeysRef.current.has(cacheKey)) {
+      if (!forceRefresh && attemptedRegionKeysRef.current.has(cacheKey)) {
         return;
       }
       attemptedRegionKeysRef.current.add(cacheKey);
@@ -314,7 +336,7 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
             radius: clampedRadius,
           },
           includedPrimaryTypes: ['cafe', 'coffee_shop', 'restaurant'],
-          maxResultCount: 8,
+          maxResultCount: 10,
           rankPreference: byDistance
             ? SearchNearbyRankPreference.DISTANCE
             : SearchNearbyRankPreference.POPULARITY,
@@ -401,7 +423,7 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
   );
 
   const searchPlacesByText = useCallback(
-    async (queryText: string, cityHint: CityName, center?: { lat: number; lng: number }) => {
+    async (queryText: string, cityHint: string, center?: { lat: number; lng: number }) => {
       const trimmed = queryText.trim();
       if (!placesLib || trimmed.length < 2) return;
       const cacheKey = `text:${cityHint}:${trimmed.toLowerCase()}`;
@@ -424,8 +446,13 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
             ? { lat: -7.2785, lng: 112.776 }
             : { lat: -7.9465, lng: 112.6145 });
 
+        const textQuery =
+          cityHint === 'Malang' || cityHint === 'Surabaya'
+            ? `${trimmed} ${cityHint}`
+            : trimmed;
+
         const { places } = await Place.searchByText({
-          textQuery: `${trimmed} ${cityHint}`,
+          textQuery,
           fields: [
             'id',
             'displayName',
@@ -442,7 +469,7 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
             'primaryTypeDisplayName',
           ],
           locationBias: refCenter,
-          maxResultCount: 8,
+          maxResultCount: 10,
           language: 'id',
           region: 'ID',
           internalUsageAttributionIds: ['gmp_mcp_codeassist_v1_aistudio'],

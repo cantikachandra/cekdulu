@@ -52,7 +52,7 @@ const CAMPUS_PRESETS: Array<{
 ];
 
 export function OwnerDashboard({ onPlacesChanged, onPreviewPlace }: OwnerDashboardProps) {
-  const { user, signInWithGoogle } = useAuth();
+  const { user, openAuthModal } = useAuth();
   const [myPlaces, setMyPlaces] = useState<PlaceRecord[]>([]);
   const [selectedPlaceId, setSelectedPlaceId] = useState<string>('');
   const [menus, setMenus] = useState<PlaceMenuItem[]>([]);
@@ -249,64 +249,6 @@ export function OwnerDashboard({ onPlacesChanged, onPreviewPlace }: OwnerDashboa
     }
   }
 
-  async function handleQuickStarterPlace() {
-    if (!user) return;
-    setSavingPlace(true);
-    const placeId = sanitizeSlugId('kopi_tugas_mitra');
-    const starterPlace = {
-      id: placeId,
-      ownerId: user.uid,
-      name: 'Kopi Tugas Mitra UB',
-      category: 'Kafe Belajar' as PlaceCategory,
-      city: 'Malang' as CityName,
-      campusArea: 'UB / Sumbersari',
-      address: 'Jl. Veteran No. 14, Ketawanggede, Kec. Lowokwaru, Kota Malang',
-      lat: -7.9532,
-      lng: 112.6145,
-      distanceKm: 0.4,
-      priceMin: 12000,
-      priceMax: 25000,
-      openHours: '08.00 - 23.00 WIB',
-      isOpen: true,
-      crowdLevel: 'Sepi' as CrowdLevel,
-      cleanlinessRating: 4.8,
-      comfortRating: 4.8,
-      atmosphere: 'Terang, banyak colokan, WiFi khusus belajar',
-      hasWifi: true,
-      studyFriendly: true,
-      hasOutlets: true,
-      hasAc: true,
-      isVerified: true,
-      coverImage: '/src/assets/images/cafe_malang_study_1796731467096.jpg',
-      description: 'Kedai kopi dan ruang nugas mahasiswa dekat gerbang UB.',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-
-    try {
-      await setDoc(doc(db, 'places', placeId), starterPlace);
-      await addDoc(collection(db, 'places', placeId, 'menus'), {
-        placeId,
-        ownerId: user.uid,
-        name: 'Es Kopi Susu Hemat',
-        category: 'Minuman & Kopi',
-        price: 14000,
-        description: 'Kopi susu aren favorit mahasiswa.',
-        isRecommended: true,
-        isAvailable: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      await fetchOwnerPlaces();
-      setSelectedPlaceId(placeId);
-      onPlacesChanged();
-      showNotification('Contoh tempat & menu berhasil dibuat di Firestore!');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `places/${placeId}`);
-    } finally {
-      setSavingPlace(false);
-    }
-  }
 
   async function handleUpdatePlaceStatus(
     place: PlaceRecord,
@@ -427,14 +369,14 @@ export function OwnerDashboard({ onPlacesChanged, onPreviewPlace }: OwnerDashboa
           Dashboard Pelaku Usaha (Kafe, Warung & Kedai)
         </h2>
         <p className="text-sm text-[#574B43] mt-2 leading-relaxed max-w-lg mx-auto">
-          Masuk melalui satu pintu yang sama untuk mendaftarkan lokasi tempat makanmu di Malang atau Surabaya, memperbarui status keramaian & jam buka agar mahasiswa mendapat info akurat, serta mengelola daftar menu dan harga.
+          Masuk dengan email & password atau akun Google melalui satu pintu yang sama untuk mendaftarkan lokasi tempat makanmu, memperbarui status keramaian & jam buka, serta mengelola daftar menu dan harga.
         </p>
         <button
           type="button"
-          onClick={() => void signInWithGoogle()}
+          onClick={openAuthModal}
           className="mt-6 min-h-[44px] px-6 py-3 rounded-xl bg-orange-600 text-white text-sm font-semibold hover:bg-orange-700 transition-colors cursor-pointer"
         >
-          Masuk dengan Google untuk Kelola Tempat
+          Masuk / Daftar untuk Kelola Tempat
         </button>
       </section>
     );
@@ -454,16 +396,6 @@ export function OwnerDashboard({ onPlacesChanged, onPreviewPlace }: OwnerDashboa
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {myPlaces.length === 0 && (
-            <button
-              type="button"
-              disabled={savingPlace}
-              onClick={() => void handleQuickStarterPlace()}
-              className="min-h-[44px] px-4 py-2 rounded-xl border border-orange-300 bg-orange-50 text-orange-800 text-xs font-semibold hover:bg-orange-100 transition-colors cursor-pointer"
-            >
-              Buat Contoh Kafe + Menu
-            </button>
-          )}
           <button
             type="button"
             onClick={() => setShowCreateForm((v) => !v)}

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { collection, getDocs, limit, query } from 'firebase/firestore';
 import {
   Bookmark,
   Compass,
@@ -8,6 +8,7 @@ import {
   Store,
   UserCheck,
 } from 'lucide-react';
+import { AuthModal } from './components/AuthModal';
 import { CompareView } from './components/CompareView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ExploreMap } from './components/ExploreMap';
@@ -18,7 +19,6 @@ import { PlaceCard } from './components/PlaceCard';
 import { PlaceDetailModal } from './components/PlaceDetailModal';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { GooglePlacesProvider, useGooglePlaces } from './contexts/GooglePlacesContext';
-import { DEMO_PLACES, DEMO_REPORTS } from './data/demoPlaces';
 import { db } from './lib/firebase';
 import { calculateDistanceKm } from './lib/maps';
 import type {
@@ -26,7 +26,6 @@ import type {
   GpsCoordinates,
   PlaceFilters,
   PlaceRecord,
-  StudentReport,
 } from './types/cekdulu';
 
 type StudentTab = 'explore' | 'compare' | 'favorites';
@@ -55,7 +54,7 @@ function CekDuluApp() {
     setWorkspaceMode,
     favoriteIds,
     toggleFavorite,
-    signInWithGoogle,
+    openAuthModal,
     logout,
     authBusy,
   } = useAuth();
@@ -76,15 +75,24 @@ function CekDuluApp() {
   const [filters, setFilters] = useState<PlaceFilters>(INITIAL_FILTERS);
 
   const [dbPlaces, setDbPlaces] = useState<PlaceRecord[]>([]);
-  const [dbReports, setDbReports] = useState<StudentReport[]>([]);
-  const [selectedPlaceId, setSelectedPlaceId] = useState<string>(DEMO_PLACES[0].id);
+  const [selectedPlaceId, setSelectedPlaceId] = useState<string>('');
   const [detailPlaceId, setDetailPlaceId] = useState<string | null>(null);
   const [compareIds, setCompareIds] = useState<string[]>([]);
 
-  // Explicit opt-in GPS state
+  // Explicit opt-in GPS state with anti-hang watchdog
   const [userLocation, setUserLocation] = useState<GpsCoordinates | null>(null);
+  const [gpsRegionLabel, setGpsRegionLabel] = useState<string>('Dekat Lokasimu (GPS)');
   const [gpsLoading, setGpsLoading] = useState(false);
   const [gpsError, setGpsError] = useState('');
+  const [gpsFetchNonce, setGpsFetchNonce] = useState(0);
+
+  const gpsRequestIdRef = useRef(0);
+  const gpsWatchdogRef = useRef<number | null>(null);
+  const userLocationRef = useRef<GpsCoordinates | null>(null);
+  const gpsLoadingRef = useRef(false);
+
+  userLocationRef.current = userLocation;
+  gpsLoadingRef.current = gpsLoading;
 
   useEffect(() => {
     const onQuota = () => setQuotaExceeded(true);
@@ -92,86 +100,196 @@ function CekDuluApp() {
     return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
   }, []);
 
-  const requestGpsPosition = useCallback(() => {
-    if (!('geolocation' in navigator)) {
-      setGpsError('Browser atau perangkat ini tidak mendukung layanan GPS.');
-      return;
-    }
+  useEffect(() => {
+    return () => {
+      if (gpsWatchdogRef.current !== null) {
+        window.clearTimeout(gpsWatchdogRef.current);
+      }
+    };
+  }, []);
 
-    setGpsLoading(true);
+  const applyGpsCoordinates = useCallback((coords: GpsCoordinates, label = 'Dekat Lokasimu (GPS)') => {
+    setUserLocation(coords);
+    setGpsRegionLabel(label);
     setGpsError('');
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
+    setGpsLoading(false);
+    // Reset city filter & clear selection so map pans directly to real GPS coordinates and shows all nearby places
+    setFilters((prev) => (prev.city !== 'Semua' ? { ...prev, city: 'Semua' } : prev));
+    setSelectedPlaceId('');
+    setGpsFetchNonce((n) => n + 1);
+  }, []);
+
+  const requestGpsPosition = useCallback(
+    (forceHighAccuracyFallback = true) => {
+      if (!('geolocation' in navigator)) {
+        setGpsError('Browser atau perangkat ini tidak mendukung layanan GPS.');
+        return;
+      }
+
+      if (gpsWatchdogRef.current !== null) {
+        window.clearTimeout(gpsWatchdogRef.current);
+      }
+
+      const requestId = ++gpsRequestIdRef.current;
+      let settled = false;
+
+      const finishError = (message: string) => {
+        if (settled || requestId !== gpsRequestIdRef.current) return;
+        settled = true;
+        if (gpsWatchdogRef.current !== null) {
+          window.clearTimeout(gpsWatchdogRef.current);
+          gpsWatchdogRef.current = null;
+        }
+        setGpsLoading(false);
+        setGpsError(message);
+      };
+
+      const finishSuccess = (position: GeolocationPosition) => {
+        if (settled || requestId !== gpsRequestIdRef.current) return;
+        settled = true;
+        if (gpsWatchdogRef.current !== null) {
+          window.clearTimeout(gpsWatchdogRef.current);
+          gpsWatchdogRef.current = null;
+        }
         const coords: GpsCoordinates = {
           lat: position.coords.latitude,
           lng: position.coords.longitude,
           accuracy: position.coords.accuracy,
         };
-        setUserLocation(coords);
-        setGpsLoading(false);
-      },
-      (err) => {
-        setGpsLoading(false);
-        if (err.code === err.PERMISSION_DENIED) {
-          setGpsError('Izin akses lokasi ditolak. Aktifkan izin lokasi di browser untuk melihat saran terdekat.');
-        } else {
-          setGpsError('Gagal mendapatkan posisi GPS saat ini. Silakan coba lagi.');
-        }
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
-    );
-  }, []);
+        applyGpsCoordinates(coords, 'Dekat Lokasimu (GPS)');
 
-  // Only read GPS automatically on load if browser permission was already granted previously
+        // Silent background accuracy upgrade if initial network fix is coarse (> 150 m)
+        if (coords.accuracy && coords.accuracy > 150) {
+          navigator.geolocation.getCurrentPosition(
+            (precisePos) => {
+              if (requestId !== gpsRequestIdRef.current) return;
+              if (precisePos.coords.accuracy < (coords.accuracy ?? Infinity)) {
+                setUserLocation({
+                  lat: precisePos.coords.latitude,
+                  lng: precisePos.coords.longitude,
+                  accuracy: precisePos.coords.accuracy,
+                });
+              }
+            },
+            () => {
+              // Ignore silent refinement failure
+            },
+            { enableHighAccuracy: true, timeout: 6000, maximumAge: 0 }
+          );
+        }
+      };
+
+      setGpsLoading(true);
+      setGpsError('');
+
+      // Hard JS watchdog: guarantees loading spinner can NEVER get stuck even if browser geolocation stalls
+      gpsWatchdogRef.current = window.setTimeout(() => {
+        finishError(
+          'Deteksi GPS melebihi batas waktu di browser ini. Coba ulangi atau pilih pusat area di bawah.'
+        );
+      }, 7000);
+
+      // Stage 1: Fast network/WiFi geolocation so granted permissions resolve in milliseconds instead of hanging
+      navigator.geolocation.getCurrentPosition(
+        finishSuccess,
+        (err) => {
+          if (settled || requestId !== gpsRequestIdRef.current) return;
+          if (err.code === err.PERMISSION_DENIED) {
+            finishError(
+              'Izin akses lokasi ditolak oleh browser/iframe. Izinkan lokasi di pengaturan situs atau pilih area di bawah.'
+            );
+            return;
+          }
+
+          if (forceHighAccuracyFallback) {
+            // Stage 2: One quick retry with cached/high-accuracy fallback before failing cleanly
+            navigator.geolocation.getCurrentPosition(
+              finishSuccess,
+              (retryErr) => {
+                if (retryErr.code === retryErr.PERMISSION_DENIED) {
+                  finishError(
+                    'Izin akses lokasi ditolak. Aktifkan izin lokasi di browser atau pilih area di bawah.'
+                  );
+                } else {
+                  finishError(
+                    'Lokasi perangkat belum merespons. Pastikan Location Services aktif atau pilih area di bawah.'
+                  );
+                }
+              },
+              { enableHighAccuracy: true, timeout: 4000, maximumAge: 300000 }
+            );
+          } else {
+            finishError('Gagal membaca posisi GPS saat ini. Silakan coba lagi.');
+          }
+        },
+        { enableHighAccuracy: false, timeout: 4000, maximumAge: 120000 }
+      );
+    },
+    [applyGpsCoordinates]
+  );
+
+  // Detect already-granted geolocation permission and react immediately when user grants it
   useEffect(() => {
     if (!('permissions' in navigator) || !navigator.permissions?.query) return;
     let mounted = true;
+    let permStatus: PermissionStatus | null = null;
+
     navigator.permissions
       .query({ name: 'geolocation' })
       .then((perm) => {
-        if (mounted && perm.state === 'granted') {
-          requestGpsPosition();
+        if (!mounted) return;
+        permStatus = perm;
+        if (perm.state === 'granted') {
+          requestGpsPosition(true);
         }
+        perm.onchange = () => {
+          if (mounted && perm.state === 'granted' && !userLocationRef.current && !gpsLoadingRef.current) {
+            requestGpsPosition(true);
+          }
+        };
       })
       .catch(() => {
-        // Ignore browsers that do not support Permissions API for geolocation
+        // Ignore browsers without Permissions API support for geolocation
       });
+
     return () => {
       mounted = false;
+      if (permStatus) {
+        permStatus.onchange = null;
+      }
     };
   }, [requestGpsPosition]);
 
-  // Trigger Google Maps Nearby Search when Places library is ready (either centered on active GPS or active campus city)
+  // Trigger Google Maps Nearby Search when Places library is ready (centered on GPS or selected campus hub)
   useEffect(() => {
     if (!placesReady) return;
     if (userLocation) {
-      const nearestCity: CityName =
-        userLocation.lat > -7.6 ? 'Surabaya' : 'Malang';
+      const cityHint = userLocation.lat > -7.6 && userLocation.lng > 112.5 ? 'Surabaya' : 'Sekitar Anda';
       void fetchNearbyPlaces({
         lat: userLocation.lat,
         lng: userLocation.lng,
-        cityHint: nearestCity,
-        regionLabel: 'Dekat Lokasimu (GPS)',
+        cityHint,
+        regionLabel: gpsRegionLabel,
         radiusMeters: 3000,
         byDistance: true,
         cacheKey: `gps:${userLocation.lat.toFixed(3)},${userLocation.lng.toFixed(3)}`,
+        forceRefresh: gpsFetchNonce > 0,
       });
       return;
     }
 
-    const targetCity: CityName =
-      filters.city === 'Surabaya' ? 'Surabaya' : 'Malang';
+    const targetCity: CityName = filters.city === 'Surabaya' ? 'Surabaya' : 'Malang';
     const hub = CITY_SEARCH_HUBS[targetCity];
     void fetchNearbyPlaces({
       lat: hub.lat,
       lng: hub.lng,
       cityHint: targetCity,
       regionLabel: hub.label,
-      radiusMeters: 2200,
+      radiusMeters: 2500,
       byDistance: false,
       cacheKey: `city:${targetCity}`,
     });
-  }, [placesReady, userLocation, filters.city, fetchNearbyPlaces]);
+  }, [placesReady, userLocation, gpsRegionLabel, gpsFetchNonce, filters.city, fetchNearbyPlaces]);
 
   const loadDirectoryData = useCallback(async () => {
     try {
@@ -179,36 +297,10 @@ function CekDuluApp() {
       const loadedPlaces = placeSnap.docs.map((d) => ({
         ...(d.data() as PlaceRecord),
         id: d.id,
-        isDemoData: false,
       }));
       setDbPlaces(loadedPlaces);
     } catch (err) {
-      console.warn('Could not load Firestore places (showing Malang & Surabaya demo dataset):', err);
-    }
-
-    try {
-      const repSnap = await getDocs(
-        query(collection(db, 'reports'), orderBy('createdAt', 'desc'), limit(25))
-      );
-      const loadedReports: StudentReport[] = repSnap.docs.map((d) => {
-        const data = d.data() as Record<string, unknown>;
-        const ts = data.createdAt as { toMillis?: () => number } | undefined;
-        return {
-          id: d.id,
-          placeId: String(data.placeId || ''),
-          authorId: String(data.authorId || ''),
-          authorName: String(data.authorName || 'Mahasiswa'),
-          crowdLevel: (data.crowdLevel as StudentReport['crowdLevel']) || 'Sedang',
-          cleanlinessRating: Number(data.cleanlinessRating || 4),
-          comfortRating: Number(data.comfortRating || 4),
-          wifiQuality: (data.wifiQuality as StudentReport['wifiQuality']) || 'Cukup',
-          note: String(data.note || ''),
-          createdAtMs: ts?.toMillis ? ts.toMillis() : Date.now(),
-        };
-      });
-      setDbReports(loadedReports);
-    } catch (err) {
-      console.warn('Could not load Firestore reports:', err);
+      console.warn('Tidak dapat memuat data mitra Firestore:', err);
     }
   }, []);
 
@@ -216,7 +308,7 @@ function CekDuluApp() {
     void loadDirectoryData();
   }, [loadDirectoryData]);
 
-  // Merge Google Maps live places + Firestore owner-verified + Malang/Surabaya demo places + GPS distance
+  // Merge Firestore owner-verified places + Google Maps live places + live GPS distance
   const allPlaces = useMemo(() => {
     const mapById: Record<string, PlaceRecord> = {};
     const seenPlaceIds = new Set<string>();
@@ -244,18 +336,8 @@ function CekDuluApp() {
       mapById[gm.id] = applyGpsAndEnrichment(gm);
     }
 
-    for (const demo of DEMO_PLACES) {
-      if (!mapById[demo.id]) {
-        mapById[demo.id] = applyGpsAndEnrichment(demo);
-      }
-    }
-
     return Object.values(mapById);
   }, [dbPlaces, gmapsPlaces, enrichmentsById, userLocation]);
-
-  const allReports = useMemo(() => {
-    return [...dbReports, ...DEMO_REPORTS];
-  }, [dbReports]);
 
   // Nearest suggestions computed dynamically when GPS is active
   const nearestSuggestions = useMemo(() => {
@@ -271,7 +353,9 @@ function CekDuluApp() {
   const filteredPlaces = useMemo(() => {
     const q = filters.search.trim().toLowerCase();
     const list = allPlaces.filter((p) => {
-      if (filters.city !== 'Semua' && p.city !== filters.city) return false;
+      if (filters.city !== 'Semua' && p.city.toLowerCase() !== filters.city.toLowerCase()) {
+        return false;
+      }
       if (
         q &&
         !p.name.toLowerCase().includes(q) &&
@@ -305,28 +389,24 @@ function CekDuluApp() {
       );
     }
 
-    // Prioritize Google Maps real cafes & owner-verified places cleanly before simulation demo items
     return [...list].sort((a, b) => {
-      const rank = (p: PlaceRecord) =>
-        p.isVerified ? 0 : p.isFromGoogleMaps ? 1 : 2;
+      const rank = (p: PlaceRecord) => (p.isVerified ? 0 : 1);
       return rank(a) - rank(b);
     });
   }, [allPlaces, filters, userLocation]);
 
   const selectedPlace = useMemo(() => {
-    return (
-      filteredPlaces.find((p) => p.id === selectedPlaceId) ||
-      filteredPlaces[0] ||
-      null
-    );
-  }, [filteredPlaces, selectedPlaceId]);
+    if (selectedPlaceId) {
+      return filteredPlaces.find((p) => p.id === selectedPlaceId) || null;
+    }
+    return userLocation ? null : filteredPlaces[0] || null;
+  }, [filteredPlaces, selectedPlaceId, userLocation]);
 
   const detailPlace = useMemo(() => {
     if (!detailPlaceId) return null;
     return allPlaces.find((p) => p.id === detailPlaceId) || null;
   }, [allPlaces, detailPlaceId]);
 
-  // Enrich selected or detail place if it has a googlePlaceId
   useEffect(() => {
     if (selectedPlace && selectedPlace.googlePlaceId && !selectedPlace.isFromGoogleMaps) {
       void enrichPlaceById(selectedPlace);
@@ -361,7 +441,7 @@ function CekDuluApp() {
 
   async function handleToggleFavorite(placeId: string) {
     if (!user) {
-      await signInWithGoogle();
+      openAuthModal();
       return;
     }
     await toggleFavorite(placeId);
@@ -373,13 +453,13 @@ function CekDuluApp() {
   }
 
   function handleSearchGoogleMaps(queryText: string) {
-    const cityHint: CityName =
+    const cityHint =
       filters.city === 'Surabaya'
         ? 'Surabaya'
         : filters.city === 'Malang'
         ? 'Malang'
-        : userLocation && userLocation.lat > -7.6
-        ? 'Surabaya'
+        : userLocation
+        ? 'Sekitar Anda'
         : 'Malang';
     void searchPlacesByText(queryText, cityHint, userLocation || undefined);
   }
@@ -407,7 +487,6 @@ function CekDuluApp() {
       {/* Top Bar Contract: 3 zones separated by gap-8 */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#EADFD3]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
-          {/* Zone 1: Single text element wordmark */}
           <button
             type="button"
             onClick={() => navigateStudent('explore')}
@@ -416,7 +495,6 @@ function CekDuluApp() {
             CekDulu
           </button>
 
-          {/* Zone 2: 4 concise single-line text nav links */}
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#574B43]">
             <button
               type="button"
@@ -464,7 +542,6 @@ function CekDuluApp() {
             </button>
           </nav>
 
-          {/* Zone 3: 1 primary action */}
           <div className="flex items-center shrink-0">
             {user ? (
               <button
@@ -475,7 +552,7 @@ function CekDuluApp() {
               >
                 <UserCheck className="w-3.5 h-3.5 text-orange-600" />
                 <span className="max-w-[110px] truncate">
-                  {user.displayName?.split(' ')[0] || 'Akun'}
+                  {user.displayName?.split(' ')[0] || user.email?.split('@')[0] || 'Akun'}
                 </span>
                 <LogOut className="w-3.5 h-3.5 text-[#6B5B51]" />
               </button>
@@ -483,7 +560,7 @@ function CekDuluApp() {
               <button
                 type="button"
                 disabled={authBusy}
-                onClick={() => void signInWithGoogle()}
+                onClick={openAuthModal}
                 className="min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-orange-600 rounded-xl hover:bg-orange-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Masuk
@@ -507,11 +584,10 @@ function CekDuluApp() {
               Cek budget, keramaian, dan spot nugas sebelum berangkat.
             </h1>
             <p className="text-sm text-[#574B43] mt-2 leading-relaxed">
-              Satu pintu untuk mahasiswa membandingkan kafe dan warung sekitar kampus beserta judul dan foto asli Google Maps, serta bagi pelaku usaha memperbarui menu dan kondisi tempat secara langsung.
+              Satu pintu untuk mahasiswa mencari kafe dan tempat makan terdekat langsung dari Google Maps, serta bagi pelaku usaha mengelola daftar menu dan status kedai.
             </p>
           </div>
 
-          {/* Unified Single-Door Dashboard Switcher */}
           <div className="bg-white border border-[#EADFD3] rounded-2xl p-2 flex flex-col sm:flex-row gap-1.5 shrink-0 self-start lg:self-center">
             <button
               type="button"
@@ -547,7 +623,6 @@ function CekDuluApp() {
           />
         ) : (
           <div className="space-y-5">
-            {/* Student sub-navigation strip */}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-1 p-1 bg-[#F7EFE5] rounded-xl">
                 <button
@@ -584,10 +659,6 @@ function CekDuluApp() {
                   Tersimpan ({favoriteIds.length})
                 </button>
               </div>
-
-              <p className="text-xs text-[#6B5B51]">
-                Label <strong>Data Google Maps</strong> menampilkan judul & foto asli Google Maps; <strong>Data Simulasi</strong> untuk data demo.
-              </p>
             </div>
 
             {studentTab === 'explore' && (
@@ -599,11 +670,20 @@ function CekDuluApp() {
                   nearbyLoading={nearbyLoading}
                   nearestSuggestions={nearestSuggestions}
                   selectedPlaceId={selectedPlace?.id || ''}
-                  onActivateGps={requestGpsPosition}
+                  onActivateGps={() => requestGpsPosition(true)}
+                  onRefreshGps={() => requestGpsPosition(true)}
                   onDisableGps={() => {
+                    gpsRequestIdRef.current += 1;
+                    if (gpsWatchdogRef.current !== null) {
+                      window.clearTimeout(gpsWatchdogRef.current);
+                      gpsWatchdogRef.current = null;
+                    }
                     setUserLocation(null);
+                    setGpsLoading(false);
                     setGpsError('');
+                    setSelectedPlaceId('');
                   }}
+                  onUseFallbackLocation={(coords, label) => applyGpsCoordinates(coords, label)}
                   onSelectPlace={(p) => setSelectedPlaceId(p.id)}
                   onOpenDetail={(p) => setDetailPlaceId(p.id)}
                 />
@@ -620,7 +700,6 @@ function CekDuluApp() {
 
                 {/* Map + List Split View */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                  {/* Interactive Google Map */}
                   <div className="lg:col-span-6 lg:sticky lg:top-20">
                     <ExploreMap
                       places={filteredPlaces}
@@ -632,23 +711,37 @@ function CekDuluApp() {
                     />
                   </div>
 
-                  {/* Synchronized Place List */}
                   <div className="lg:col-span-6 space-y-3.5">
-                    {filteredPlaces.length === 0 ? (
+                    {nearbyLoading && filteredPlaces.length === 0 ? (
                       <div className="bg-white border border-[#EADFD3] rounded-2xl p-8 text-center">
                         <p className="font-display text-base font-bold text-[#1E1611]">
-                          Tidak ada tempat yang cocok dengan filtermu
+                          Memuat Daftar Tempat Makan...
                         </p>
                         <p className="text-xs sm:text-sm text-[#574B43] mt-1">
-                          Coba longgarkan batas budget, jarak, atau cari langsung di Google Maps.
+                          Sedang mencari kafe dan warung di sekitar area pilihanmu.
                         </p>
-                        <button
-                          type="button"
-                          onClick={() => setFilters(INITIAL_FILTERS)}
-                          className="mt-4 min-h-[40px] px-4 py-2 rounded-xl bg-orange-600 text-white text-xs font-semibold hover:bg-orange-700 cursor-pointer"
-                        >
-                          Tampilkan Semua Tempat
-                        </button>
+                      </div>
+                    ) : filteredPlaces.length === 0 ? (
+                      <div className="bg-white border border-[#EADFD3] rounded-2xl p-8 text-center">
+                        <p className="font-display text-base font-bold text-[#1E1611]">
+                          {allPlaces.length === 0
+                            ? 'Belum Ada Tempat Makan Ditemukan'
+                            : 'Tidak ada tempat yang cocok dengan filtermu'}
+                        </p>
+                        <p className="text-xs sm:text-sm text-[#574B43] mt-1">
+                          {allPlaces.length === 0
+                            ? 'Pastikan Google Maps API aktif atau gunakan kolom pencarian di atas untuk mencari kafe/warung.'
+                            : 'Coba longgarkan batas budget, jarak, atau cari langsung di Google Maps.'}
+                        </p>
+                        {allPlaces.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setFilters(INITIAL_FILTERS)}
+                            className="mt-4 min-h-[40px] px-4 py-2 rounded-xl bg-orange-600 text-white text-xs font-semibold hover:bg-orange-700 cursor-pointer"
+                          >
+                            Tampilkan Semua Tempat
+                          </button>
+                        )}
                       </div>
                     ) : (
                       filteredPlaces.map((place) => (
@@ -694,14 +787,14 @@ function CekDuluApp() {
                       Simpan Tempat Favorit Kampusmu
                     </h3>
                     <p className="text-sm text-[#574B43] mt-1 max-w-md mx-auto">
-                      Masuk dengan Google agar daftar warung dan kafe favoritmu tersimpan aman di akun CekDulu.
+                      Masuk dengan email & password atau akun Google agar daftar warung dan kafe favoritmu tersimpan aman di akun CekDulu.
                     </p>
                     <button
                       type="button"
-                      onClick={() => void signInWithGoogle()}
+                      onClick={openAuthModal}
                       className="mt-4 min-h-[44px] px-5 py-2.5 rounded-xl bg-orange-600 text-white text-sm font-semibold hover:bg-orange-700 cursor-pointer"
                     >
-                      Masuk dengan Google
+                      Masuk / Daftar Akun
                     </button>
                   </div>
                 ) : favoritePlaces.length === 0 ? (
@@ -746,18 +839,17 @@ function CekDuluApp() {
           </div>
         )}
 
-        {/* Clear Simulation Notice Footer */}
         <footer className="pt-6 pb-4 border-t border-[#EADFD3] text-xs text-[#6B5B51] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <p>
-            <strong>CekDulu</strong> · Portal Kuliner & Spot Belajar Mahasiswa Malang – Surabaya.
+            <strong>CekDulu</strong> · Portal Kuliner & Spot Belajar Mahasiswa.
           </p>
           <p>
-            Catatan: Data keramaian & jam operasional yang belum bertanda Terverifikasi merupakan data simulasi demo, bukan informasi real-time.
+            Temukan kafe, warung, dan tempat belajar sesuai budget sebelum berangkat.
           </p>
         </footer>
       </main>
 
-      {/* Mobile Bottom Tab Bar (under 15% mobile viewport height) */}
+      {/* Mobile Bottom Tab Bar */}
       <nav
         aria-label="Navigasi mobile CekDulu"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#EADFD3] grid grid-cols-4 h-16"
@@ -812,11 +904,13 @@ function CekDuluApp() {
         </button>
       </nav>
 
+      {/* Email/Password & Google Auth Modal */}
+      <AuthModal />
+
       {/* Detail Modal */}
       {detailPlace && (
         <PlaceDetailModal
           place={detailPlace}
-          demoReports={allReports}
           userLocation={userLocation}
           isFavorite={favoriteIds.includes(detailPlace.id)}
           isCompared={compareIds.includes(detailPlace.id)}

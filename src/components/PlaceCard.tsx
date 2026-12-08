@@ -155,16 +155,10 @@ export function PlaceCard({
                 className={
                   place.isVerified
                     ? 'text-emerald-700 font-medium'
-                    : place.isFromGoogleMaps
-                    ? 'text-orange-700 font-medium'
-                    : 'text-amber-700'
+                    : 'text-orange-700 font-medium'
                 }
               >
-                {place.isVerified
-                  ? 'Terverifikasi Pemilik'
-                  : place.isFromGoogleMaps
-                  ? 'Data Google Maps'
-                  : 'Data Simulasi'}
+                {place.isVerified ? 'Terverifikasi Pemilik' : 'Data Google Maps'}
               </span>
             </div>
           </div>

@@ -63,25 +63,6 @@ export function buildGoogleMapsSearchUrl(
   return `https://www.google.com/maps/search/?${params.toString()}`;
 }
 
-export function buildEmbedPlaceUrl(
-  place: Pick<PlaceRecord, 'name' | 'gmapsTitle' | 'address' | 'googlePlaceId'>,
-  apiKey: string
-): string {
-  const title = place.gmapsTitle || place.name;
-  const qValue = place.googlePlaceId
-    ? `place_id:${place.googlePlaceId}`
-    : `${title}, ${place.address}`;
-  const params = new URLSearchParams({
-    key: apiKey,
-    q: qValue,
-    language: 'id',
-    region: 'ID',
-    zoom: '16',
-    solution_id: 'gmp_mcp_codeassist_v1_aistudio',
-  });
-  return `https://www.google.com/maps/embed/v1/place?${params.toString()}`;
-}
-
 export function buildWhatsAppShareUrl(place: PlaceRecord): string {
   const directionsUrl = buildGoogleMapsSearchUrl(place);
   const title = place.gmapsTitle || place.name;
@@ -91,11 +72,7 @@ export function buildWhatsAppShareUrl(place: PlaceRecord): string {
       : 'Lihat kisaran menu di Google Maps';
   const wifiText = place.hasWifi ? 'Ada WiFi' : 'Info WiFi belum tersedia';
   const studyText = place.studyFriendly ? 'Nyaman buat belajar/nugas' : place.atmosphere;
-  const statusTag = place.isVerified
-    ? 'Terverifikasi Pemilik'
-    : place.isFromGoogleMaps
-    ? 'Data Google Maps'
-    : 'Data Simulasi';
+  const statusTag = place.isVerified ? 'Terverifikasi Pemilik' : 'Data Google Maps';
 
   const message = [
     `Yuk cek tempat ini di *CekDulu*: *${title}* (${place.city})`,

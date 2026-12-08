@@ -9,7 +9,13 @@ import {
   where,
 } from 'firebase/firestore';
 import {
-  AlertCircle,
+  AdvancedMarker,
+  APILoadingStatus,
+  Map as GoogleMap,
+  Pin,
+  useApiLoadingStatus,
+} from '@vis.gl/react-google-maps';
+import {
   ArrowLeft,
   Bookmark,
   CheckCircle2,
@@ -32,7 +38,6 @@ import { formatRelativeTime, formatRupiah } from '../lib/format';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   buildDirectionsUrl,
-  buildEmbedPlaceUrl,
   buildGoogleMapsSearchUrl,
   buildWhatsAppShareUrl,
   getGoogleMapsApiKey,
@@ -49,7 +54,6 @@ import { PlaceMedia } from './PlaceMedia';
 
 interface PlaceDetailModalProps {
   place: PlaceRecord;
-  demoReports: StudentReport[];
   userLocation?: GpsCoordinates | null;
   isFavorite: boolean;
   isCompared: boolean;
@@ -58,9 +62,74 @@ interface PlaceDetailModalProps {
   onToggleCompare: (placeId: string) => void;
 }
 
+function DetailInteractiveMap({
+  place,
+  userLocation,
+}: {
+  place: PlaceRecord;
+  userLocation?: GpsCoordinates | null;
+}) {
+  const status = useApiLoadingStatus();
+  const title = place.gmapsTitle || place.name;
+
+  if (status === APILoadingStatus.FAILED || status === APILoadingStatus.AUTH_FAILURE) {
+    return (
+      <div className="p-6 bg-gradient-to-br from-[#FFF7ED] to-[#FFEDD5] text-center">
+        <p className="font-display text-sm font-bold text-[#1E1611]">
+          Peta Interaktif Tidak Dapat Dimuat
+        </p>
+        <p className="text-xs text-[#574B43] mt-1 max-w-md mx-auto">
+          Periksa konfigurasi Google Maps API key atau buka lokasi langsung melalui aplikasi Google Maps.
+        </p>
+        <a
+          href={buildGoogleMapsSearchUrl(place)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-orange-300 text-orange-800 text-xs font-semibold hover:bg-orange-50"
+        >
+          <ExternalLink className="w-3.5 h-3.5" />
+          Buka di Google Maps
+        </a>
+      </div>
+    );
+  }
+
+  return (
+    <div className="w-full h-72 sm:h-80 bg-[#FFF7ED]">
+      <GoogleMap
+        mapId="DEMO_MAP_ID"
+        center={{ lat: place.lat, lng: place.lng }}
+        zoom={16}
+        gestureHandling="greedy"
+        streetViewControl={false}
+        mapTypeControl={false}
+        fullscreenControl={true}
+        internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
+        style={{ width: '100%', height: '100%' }}
+      >
+        <AdvancedMarker position={{ lat: place.lat, lng: place.lng }} title={title}>
+          <Pin
+            background="#EA580C"
+            borderColor="#9A3412"
+            glyphColor="#FFFFFF"
+            scale={1.15}
+          />
+        </AdvancedMarker>
+        {userLocation && (
+          <AdvancedMarker
+            position={{ lat: userLocation.lat, lng: userLocation.lng }}
+            title="Posisi GPS Kamu"
+          >
+            <div className="w-4 h-4 rounded-full bg-blue-600 border-2 border-white shadow-md" />
+          </AdvancedMarker>
+        )}
+      </GoogleMap>
+    </div>
+  );
+}
+
 export function PlaceDetailModal({
   place,
-  demoReports,
   userLocation,
   isFavorite,
   isCompared,
@@ -68,7 +137,7 @@ export function PlaceDetailModal({
   onToggleFavorite,
   onToggleCompare,
 }: PlaceDetailModalProps) {
-  const { user, signInWithGoogle } = useAuth();
+  const { user, openAuthModal } = useAuth();
   const apiKey = getGoogleMapsApiKey();
 
   const [menus, setMenus] = useState<PlaceMenuItem[]>([]);
@@ -103,11 +172,7 @@ export function PlaceDetailModal({
           id: d.id,
           ...(d.data() as Omit<PlaceMenuItem, 'id'>),
         }));
-        const fallbackDemo =
-          dbMenus.length === 0 && place.demoMenus
-            ? place.demoMenus.map((m) => ({ ...m, ownerId: place.ownerId }))
-            : [];
-        setMenus([...dbMenus, ...fallbackDemo]);
+        setMenus(dbMenus);
       } catch (err) {
         if (active) handleFirestoreError(err, OperationType.LIST, menuPath);
       } finally {
@@ -142,8 +207,7 @@ export function PlaceDetailModal({
             };
           })
           .sort((a, b) => b.createdAtMs - a.createdAtMs);
-        const localDemo = demoReports.filter((r) => r.placeId === place.id);
-        setReports([...dbReports, ...localDemo]);
+        setReports(dbReports);
       } catch (err) {
         if (active) handleFirestoreError(err, OperationType.LIST, reportsPath);
       } finally {
@@ -155,7 +219,7 @@ export function PlaceDetailModal({
     return () => {
       active = false;
     };
-  }, [place, demoReports]);
+  }, [place]);
 
   const computedStats = useMemo(() => {
     if (reports.length === 0) {
@@ -381,37 +445,17 @@ export function PlaceDetailModal({
               </div>
             </div>
 
-            {/* Simulation vs Verified Transparency Notice */}
-            <div
-              className={`rounded-2xl p-3.5 border flex items-start gap-3 text-xs leading-relaxed ${
-                place.isVerified
-                  ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
-                  : 'bg-amber-50 border-amber-200 text-amber-950'
-              }`}
-            >
-              {place.isVerified ? (
+            {/* Verified Owner Notice */}
+            {place.isVerified && (
+              <div className="rounded-2xl p-3.5 border bg-emerald-50/70 border-emerald-200 text-emerald-900 flex items-start gap-3 text-xs leading-relaxed">
                 <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-              ) : (
-                <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-              )}
-              <div>
-                {place.isVerified ? (
-                  <p>
-                    <strong>Terverifikasi Pemilik Kedai:</strong> Jam operasional, daftar menu, dan status keramaian dikelola langsung oleh pemilik tempat di portal CekDulu.
-                  </p>
-                ) : place.isFromGoogleMaps ? (
-                  <p>
-                    <strong>Data Google Maps:</strong> Judul tempat, foto, alamat, dan rating diambil langsung dari Google Maps Places. Kamu tetap dapat mengirim laporan kondisi mahasiswa secara real-time di bawah.
-                  </p>
-                ) : (
-                  <p>
-                    <strong>Data Simulasi Demo:</strong> Estimasi tingkat keramaian dan jam operasional yang belum terverifikasi merupakan data simulasi untuk lokasi Malang & Surabaya, bukan informasi real-time.
-                  </p>
-                )}
+                <p>
+                  <strong>Terverifikasi Pemilik Kedai:</strong> Jam operasional, daftar menu, dan status keramaian dikelola langsung oleh pemilik tempat di portal CekDulu.
+                </p>
               </div>
-            </div>
+            )}
 
-            {/* Embedded Google Maps Section */}
+            {/* Interactive Google Maps Section */}
             <section className="bg-white border border-[#EADFD3] rounded-2xl overflow-hidden">
               <div className="p-4 sm:p-5 border-b border-[#EADFD3] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
@@ -441,25 +485,14 @@ export function PlaceDetailModal({
               </div>
 
               {apiKey ? (
-                <div className="w-full h-72 sm:h-80 bg-[#FFF7ED]">
-                  <iframe
-                    title={`Google Maps ${place.name}`}
-                    width="100%"
-                    height="100%"
-                    style={{ border: 0 }}
-                    loading="lazy"
-                    allowFullScreen
-                    referrerPolicy="strict-origin-when-cross-origin"
-                    src={buildEmbedPlaceUrl(place, apiKey)}
-                  />
-                </div>
+                <DetailInteractiveMap place={place} userLocation={userLocation} />
               ) : (
                 <div className="p-6 bg-gradient-to-br from-[#FFF7ED] to-[#FFEDD5] text-center">
                   <p className="font-display text-sm font-bold text-[#1E1611]">
-                    Peta Google Maps Embed Belum Aktif
+                    Peta Interaktif Belum Aktif
                   </p>
                   <p className="text-xs text-[#574B43] mt-1 max-w-md mx-auto">
-                    Konfigurasikan environment variable <code className="font-mono">GOOGLE_MAPS_API_KEY</code> untuk menampilkan peta interaktif di halaman ini. Anda tetap dapat membuka lokasi langsung di Google Maps.
+                    Konfigurasikan environment variable <code className="font-mono">VITE_GOOGLE_MAPS_API_KEY</code> untuk menampilkan peta interaktif di halaman ini.
                   </p>
                   <a
                     href={buildGoogleMapsSearchUrl(place)}
@@ -642,11 +675,11 @@ export function PlaceDetailModal({
                 ) : (
                   <div className="bg-[#FFF7ED] border border-orange-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <p className="text-xs text-[#574B43]">
-                      Masuk dengan Google untuk melaporkan kondisi keramaian, kebersihan, dan kenyamanan bagi mahasiswa lain.
+                      Masuk dengan email & password atau akun Google untuk melaporkan kondisi keramaian, kebersihan, dan kenyamanan bagi mahasiswa lain.
                     </p>
                     <button
                       type="button"
-                      onClick={() => void signInWithGoogle()}
+                      onClick={openAuthModal}
                       className="min-h-[40px] px-4 py-2 rounded-xl bg-orange-600 text-white text-xs font-semibold hover:bg-orange-700 whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       Masuk untuk Lapor

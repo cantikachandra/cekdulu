@@ -9,11 +9,10 @@ import {
   useApiLoadingStatus,
   useMap,
 } from '@vis.gl/react-google-maps';
-import { ExternalLink, MapPin, Navigation, Sparkles, Star } from 'lucide-react';
+import { ExternalLink, MapPin, Navigation, Star } from 'lucide-react';
 import { formatRupiah } from '../lib/format';
 import {
   buildDirectionsUrl,
-  buildEmbedPlaceUrl,
   buildGoogleMapsSearchUrl,
   getGoogleMapsApiKey,
 } from '../lib/maps';
@@ -58,7 +57,7 @@ function MapCameraSync({
       map.panTo({ lat: target.lat, lng: target.lng });
       map.setZoom(target.zoom);
     }
-  }, [map, selectedPlace, cityFilter, userLocation]);
+  }, [map, selectedPlace, cityFilter, userLocation?.lat, userLocation?.lng]);
 
   return null;
 }
@@ -139,10 +138,8 @@ function PlaceMarkerItem({
               </p>
             ) : null}
             <p className="text-[11px] text-[#574B43] mt-1">
-              {place.isOpen ? 'Buka' : 'Tutup'} ·{' '}
-              {place.isFromGoogleMaps
-                ? 'Info Google Maps'
-                : `Keramaian: ${place.crowdLevel} (${place.isVerified ? 'Terverifikasi' : 'Simulasi'})`}
+              {place.isOpen ? 'Buka' : 'Tutup'}
+              {place.isVerified ? ` · Keramaian: ${place.crowdLevel}` : ''}
             </p>
             <div className="flex items-center gap-2 mt-2.5">
               <button
@@ -218,7 +215,10 @@ function InteractiveMapCanvas({
             title="Posisi GPS Kamu Saat Ini"
             zIndex={60}
           >
-            <div className="w-4 h-4 rounded-full bg-blue-600 border-2 border-white shadow-md" />
+            <div className="relative flex items-center justify-center">
+              <span className="absolute w-7 h-7 rounded-full bg-blue-500/30 animate-ping" />
+              <span className="relative w-4 h-4 rounded-full bg-blue-600 border-2 border-white shadow-md" />
+            </div>
           </AdvancedMarker>
         )}
 
@@ -301,9 +301,8 @@ export function ExploreMap({
   onSelectPlace,
   onOpenDetail,
 }: ExploreMapProps) {
-  const [mapMode, setMapMode] = useState<'interactive' | 'embed'>('interactive');
   const apiKey = getGoogleMapsApiKey();
-  const embedTarget = selectedPlace || places[0] || null;
+  const focusTarget = selectedPlace || places[0] || null;
   const selectedTitle = selectedPlace ? selectedPlace.gmapsTitle || selectedPlace.name : '';
 
   return (
@@ -313,38 +312,15 @@ export function ExploreMap({
           <p className="font-display text-sm font-bold text-[#1E1611] truncate">
             {selectedPlace
               ? `Terpilih: ${selectedTitle}`
+              : userLocation
+              ? `Posisi GPS Aktif · ${places.length} lokasi terdekat`
               : `Peta Sekitar Kampus (${places.length} lokasi)`}
           </p>
           <p className="text-xs text-[#6B5B51] truncate">
             {selectedPlace
               ? `${selectedPlace.campusArea} · ${selectedPlace.address}`
-              : 'Klik marker pada peta atau pilih kartu tempat makan di samping'}
+              : 'Klik marker oranye di peta atau pilih kartu tempat makan di samping'}
           </p>
-        </div>
-
-        <div className="flex items-center gap-1 p-1 bg-[#F7EFE5] rounded-xl shrink-0">
-          <button
-            type="button"
-            onClick={() => setMapMode('interactive')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              mapMode === 'interactive'
-                ? 'bg-white text-[#1E1611] shadow-xs'
-                : 'text-[#574B43] hover:text-[#1E1611]'
-            }`}
-          >
-            Peta Marker
-          </button>
-          <button
-            type="button"
-            onClick={() => setMapMode('embed')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              mapMode === 'embed'
-                ? 'bg-white text-[#1E1611] shadow-xs'
-                : 'text-[#574B43] hover:text-[#1E1611]'
-            }`}
-          >
-            Google Maps Embed
-          </button>
         </div>
       </div>
 
@@ -353,21 +329,8 @@ export function ExploreMap({
           selectedPlace={selectedPlace}
           places={places}
           userLocation={userLocation}
-          reason="Environment variable GOOGLE_MAPS_API_KEY / VITE_GOOGLE_MAPS_API_KEY belum dikonfigurasi. Gunakan tautan langsung Google Maps di bawah ini."
+          reason="Environment variable VITE_GOOGLE_MAPS_API_KEY belum dikonfigurasi. Gunakan tautan langsung Google Maps di bawah ini."
         />
-      ) : mapMode === 'embed' && embedTarget ? (
-        <div className="w-full h-[360px] lg:h-[580px] relative bg-[#FFF7ED]">
-          <iframe
-            title={`Peta ${embedTarget.gmapsTitle || embedTarget.name}`}
-            width="100%"
-            height="100%"
-            style={{ border: 0 }}
-            loading="lazy"
-            allowFullScreen
-            referrerPolicy="strict-origin-when-cross-origin"
-            src={buildEmbedPlaceUrl(embedTarget, apiKey)}
-          />
-        </div>
       ) : (
         <InteractiveMapCanvas
           places={places}
@@ -379,19 +342,14 @@ export function ExploreMap({
         />
       )}
 
-      {embedTarget && (
+      {focusTarget && (
         <div className="px-4 py-2.5 bg-[#FFFBF5] border-t border-[#EADFD3] flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="inline-flex items-center gap-1.5 text-[#574B43]">
-            <Sparkles className="w-3.5 h-3.5 text-orange-600" />
-            {embedTarget.isVerified
-              ? 'Data terverifikasi pemilik kedai'
-              : embedTarget.isFromGoogleMaps
-              ? 'Judul & foto langsung dari Google Maps'
-              : 'Data simulasi demo (bukan status real-time)'}
+          <span className="text-[#574B43] truncate max-w-[260px] sm:max-w-sm">
+            {focusTarget.isVerified ? 'Terverifikasi Pemilik Kedai' : focusTarget.campusArea}
           </span>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 ml-auto">
             <a
-              href={buildDirectionsUrl(embedTarget, userLocation)}
+              href={buildDirectionsUrl(focusTarget, userLocation)}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 font-medium text-orange-700 hover:text-orange-800 whitespace-nowrap"
@@ -401,7 +359,7 @@ export function ExploreMap({
             </a>
             <button
               type="button"
-              onClick={() => onOpenDetail(embedTarget)}
+              onClick={() => onOpenDetail(focusTarget)}
               className="font-semibold text-[#1E1611] hover:text-orange-700 underline underline-offset-2 whitespace-nowrap cursor-pointer"
             >
               Buka Detail Lengkap
