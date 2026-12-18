@@ -98,10 +98,12 @@ export function CompareView({
                   <dl className="divide-y divide-[#F3E9DD] text-xs">
                     <div className="py-2 flex justify-between gap-2">
                       <dt className="text-[#6B5B51]">Estimasi / orang</dt>
-                      <dd className="font-mono font-semibold text-[#1E1611] tabular-nums">
-                        {p.priceMax > 0
+                      <dd className="font-mono font-semibold text-[#1E1611] text-right tabular-nums">
+                        {p.priceRangeText
+                          ? p.priceRangeText
+                          : p.priceMax > 0
                           ? `${formatRupiah(p.priceMin)}–${formatRupiah(p.priceMax)}`
-                          : 'Lihat Google Maps'}
+                          : 'Lihat detail menu'}
                       </dd>
                     </div>
                     <div className="py-2 flex justify-between gap-2">
@@ -118,14 +120,20 @@ export function CompareView({
                         <span className={p.isOpen ? 'text-emerald-700' : 'text-rose-700'}>
                           {p.isOpen ? 'Buka' : 'Tutup'}
                         </span>
-                        {!p.isFromGoogleMaps ? ` (${p.openHours})` : ''}
+                        {p.openHoursToday
+                          ? ` (${p.openHoursToday})`
+                          : p.openHours && !p.openHours.toLowerCase().includes('google maps')
+                          ? ` (${p.openHours})`
+                          : ''}
                       </dd>
                     </div>
                     <div className="py-2 flex justify-between gap-2">
-                      <dt className="text-[#6B5B51]">Sumber / Keramaian</dt>
-                      <dd className="font-semibold text-orange-700 text-right">
+                      <dt className="text-[#6B5B51]">Rating / Keramaian</dt>
+                      <dd className="font-semibold text-orange-700 text-right tabular-nums">
                         {p.isFromGoogleMaps
-                          ? `Google Maps${p.gmapsRating ? ` · ★${p.gmapsRating.toFixed(1)}` : ''}`
+                          ? p.gmapsRating
+                            ? `★ ${p.gmapsRating.toFixed(1)}${p.gmapsUserRatingCount ? ` (${p.gmapsUserRatingCount.toLocaleString('id-ID')})` : ''}`
+                            : 'Google Maps'
                           : `${p.crowdLevel} (Terverifikasi)`}
                       </dd>
                     </div>
@@ -136,10 +144,13 @@ export function CompareView({
                       </dd>
                     </div>
                     <div className="py-2 flex justify-between gap-2">
-                      <dt className="text-[#6B5B51]">WiFi & Belajar</dt>
+                      <dt className="text-[#6B5B51]">Layanan & Belajar</dt>
                       <dd className="text-right font-medium text-[#1E1611]">
-                        {p.hasWifi ? 'WiFi Ada' : 'Cek lokasi'} ·{' '}
-                        {p.studyFriendly ? 'Nyaman Belajar' : 'Makan Cepat'}
+                        {p.servesOptions && p.servesOptions.length > 0
+                          ? p.servesOptions.slice(0, 3).join(' · ')
+                          : `${p.hasWifi ? 'WiFi Ada' : 'Cek lokasi'} · ${
+                              p.studyFriendly ? 'Nyaman Belajar' : 'Makan Cepat'
+                            }`}
                       </dd>
                     </div>
                   </dl>

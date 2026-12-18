@@ -1,4 +1,5 @@
 import { MapPin, RotateCcw, Search, SlidersHorizontal } from 'lucide-react';
+import { CAMPUS_HUBS, type CampusHub } from '../lib/campusHubs';
 import type { CrowdLevel, PlaceFilters } from '../types/cekdulu';
 
 interface FilterBarProps {
@@ -6,18 +7,20 @@ interface FilterBarProps {
   onChange: (next: PlaceFilters) => void;
   onReset: () => void;
   totalResults: number;
+  activeCampusId?: string | null;
+  onSelectCampusHub?: (hub: CampusHub | null) => void;
   canSearchGoogleMaps?: boolean;
   gmapsSearchLoading?: boolean;
   onSearchGoogleMaps?: (query: string) => void;
 }
-
-const CAMPUS_SHORTCUTS = ['UB', 'UM', 'Suhat', 'ITS', 'Unair', 'UPN'];
 
 export function FilterBar({
   filters,
   onChange,
   onReset,
   totalResults,
+  activeCampusId = null,
+  onSelectCampusHub,
   canSearchGoogleMaps = false,
   gmapsSearchLoading = false,
   onSearchGoogleMaps,
@@ -54,7 +57,7 @@ export function FilterBar({
                   onSearchGoogleMaps(trimmedQuery);
                 }
               }}
-              placeholder="Cari nama kafe, tujuan, atau area kampus (mis. Nakoa, Suhat, UB, ITS)..."
+              placeholder="Cari nama kafe, warung, atau area kampus (mis. UB, UM, UMM, Polinema, Suhat)..."
               aria-label="Cari nama tempat atau area kampus"
               className="w-full h-11 pl-10 pr-4 rounded-xl bg-[#FFFBF5] border border-[#EADFD3] text-sm text-[#1E1611] placeholder:text-[#8C7A6B] focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500"
             />
@@ -97,22 +100,28 @@ export function FilterBar({
           <SlidersHorizontal className="w-3.5 h-3.5 text-orange-600" />
           Area kampus:
         </span>
-        {CAMPUS_SHORTCUTS.map((area) => {
-          const active = filters.search.toLowerCase() === area.toLowerCase();
+        {CAMPUS_HUBS.map((hub) => {
+          const active =
+            activeCampusId === hub.id ||
+            filters.search.toLowerCase() === hub.shortLabel.toLowerCase();
           return (
             <button
-              key={area}
+              key={hub.id}
               type="button"
-              onClick={() =>
-                onChange({ ...filters, search: active ? '' : area })
-              }
+              onClick={() => {
+                if (onSelectCampusHub) {
+                  onSelectCampusHub(active ? null : hub);
+                } else {
+                  onChange({ ...filters, search: active ? '' : hub.shortLabel });
+                }
+              }}
               className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 active
-                  ? 'bg-orange-50 border-orange-400 text-orange-800'
+                  ? 'bg-orange-50 border-orange-400 text-orange-800 font-semibold'
                   : 'bg-[#FFFBF5] border-[#EADFD3] text-[#574B43] hover:border-orange-300'
               }`}
             >
-              {area}
+              {hub.shortLabel}
             </button>
           );
         })}

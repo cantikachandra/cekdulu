@@ -28,8 +28,8 @@ interface ExploreMapProps {
 }
 
 const CITY_CENTERS: Record<'Semua' | CityName, { lat: number; lng: number; zoom: number }> = {
-  Semua: { lat: -7.61, lng: 112.71, zoom: 9 },
-  Malang: { lat: -7.9515, lng: 112.612, zoom: 14 },
+  Semua: { lat: -7.944, lng: 112.612, zoom: 13 },
+  Malang: { lat: -7.944, lng: 112.612, zoom: 13 },
   Surabaya: { lat: -7.285, lng: 112.776, zoom: 13 },
 };
 
@@ -132,13 +132,18 @@ function PlaceMarkerItem({
                   : ' di Google Maps'}
               </p>
             ) : null}
-            {place.priceMax > 0 ? (
+            {place.priceRangeText ? (
+              <p className="text-xs font-mono font-medium text-orange-700 mt-1 tabular-nums">
+                {place.priceRangeText}
+              </p>
+            ) : place.priceMax > 0 ? (
               <p className="text-xs font-mono font-medium text-orange-700 mt-1 tabular-nums">
                 {formatRupiah(place.priceMin)}–{formatRupiah(place.priceMax)} / org
               </p>
             ) : null}
             <p className="text-[11px] text-[#574B43] mt-1">
               {place.isOpen ? 'Buka' : 'Tutup'}
+              {place.openHoursToday ? ` · ${place.openHoursToday}` : ''}
               {place.isVerified ? ` · Keramaian: ${place.crowdLevel}` : ''}
             </p>
             <div className="flex items-center gap-2 mt-2.5">

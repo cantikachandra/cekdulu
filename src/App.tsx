@@ -29,9 +29,14 @@ const PlaceDetailModal = lazy(() =>
   import('./components/PlaceDetailModal').then((m) => ({ default: m.PlaceDetailModal }))
 );
 import { db } from './lib/firebase';
+import {
+  DEFAULT_MALANG_HUBS,
+  DEFAULT_SURABAYA_HUBS,
+  findCampusHubByLabel,
+  type CampusHub,
+} from './lib/campusHubs';
 import { calculateDistanceKm } from './lib/maps';
 import type {
-  CityName,
   GpsCoordinates,
   PlaceFilters,
   PlaceRecord,
@@ -51,10 +56,6 @@ const INITIAL_FILTERS: PlaceFilters = {
   onlyOutlets: false,
 };
 
-const CITY_SEARCH_HUBS: Record<CityName, { lat: number; lng: number; label: string }> = {
-  Malang: { lat: -7.9465, lng: 112.6145, label: 'Sekitar UB / Suhat (Google Maps)' },
-  Surabaya: { lat: -7.2785, lng: 112.776, label: 'Sekitar Unair / ITS (Google Maps)' },
-};
 
 function CekDuluApp() {
   const {
@@ -76,6 +77,7 @@ function CekDuluApp() {
     nearbyLoading,
     nearbyError,
     fetchNearbyPlaces,
+    fetchMultiCampusPlaces,
     searchPlacesByText,
     enrichPlaceById,
   } = useGooglePlaces();
@@ -83,6 +85,7 @@ function CekDuluApp() {
   const [quotaExceeded, setQuotaExceeded] = useState(false);
   const [studentTab, setStudentTab] = useState<StudentTab>('explore');
   const [filters, setFilters] = useState<PlaceFilters>(INITIAL_FILTERS);
+  const [activeCampusHub, setActiveCampusHub] = useState<CampusHub | null>(null);
 
   const [dbPlaces, setDbPlaces] = useState<PlaceRecord[]>([]);
   const [selectedPlaceId, setSelectedPlaceId] = useState<string>('');
@@ -125,6 +128,7 @@ function CekDuluApp() {
     setGpsError('');
     setGpsLoading(false);
     // Reset city filter & clear selection so map pans directly to real GPS coordinates and shows all nearby places
+    setActiveCampusHub(null);
     setFilters((prev) => (prev.city !== 'Semua' ? { ...prev, city: 'Semua' } : prev));
     setSelectedPlaceId('');
     setGpsFetchNonce((n) => n + 1);
@@ -286,9 +290,25 @@ function CekDuluApp() {
     };
   }, [requestGpsPosition]);
 
-  // Trigger Google Maps Nearby Search when Places library is ready (centered on GPS or selected campus hub)
+  // Trigger Google Maps Nearby Search when Places library is ready:
+  // - If user selected a campus shortcut (UB, UM, UMM, Polinema, Suhat, ITS, Unair, UPN), fetch around that hub.
+  // - Else if GPS is active, fetch nearest places to GPS coordinates.
+  // - Else fetch multi-campus Malang (UB, UM, UMM, Polinema) or Surabaya (ITS, Unair) hubs so all campuses show real live places.
   useEffect(() => {
     if (!placesReady) return;
+    if (activeCampusHub) {
+      void fetchNearbyPlaces({
+        lat: activeCampusHub.lat,
+        lng: activeCampusHub.lng,
+        cityHint: activeCampusHub.city,
+        regionLabel: activeCampusHub.regionLabel,
+        radiusMeters: activeCampusHub.radiusMeters,
+        byDistance: false,
+        cacheKey: `campus:${activeCampusHub.id}`,
+      });
+      return;
+    }
+
     if (userLocation) {
       const cityHint = userLocation.lat > -7.6 && userLocation.lng > 112.5 ? 'Surabaya' : 'Sekitar Anda';
       void fetchNearbyPlaces({
@@ -304,18 +324,32 @@ function CekDuluApp() {
       return;
     }
 
-    const targetCity: CityName = filters.city === 'Surabaya' ? 'Surabaya' : 'Malang';
-    const hub = CITY_SEARCH_HUBS[targetCity];
-    void fetchNearbyPlaces({
-      lat: hub.lat,
-      lng: hub.lng,
-      cityHint: targetCity,
-      regionLabel: hub.label,
-      radiusMeters: 2500,
-      byDistance: false,
-      cacheKey: `city:${targetCity}`,
+    if (filters.city === 'Surabaya') {
+      void fetchMultiCampusPlaces({
+        hubs: DEFAULT_SURABAYA_HUBS,
+        regionLabel: 'Sekitar ITS & Unair',
+        cacheKey: 'city:Surabaya:multi',
+        maxPerHub: 8,
+      });
+      return;
+    }
+
+    void fetchMultiCampusPlaces({
+      hubs: DEFAULT_MALANG_HUBS,
+      regionLabel: 'Sekitar UB, UM, UMM & Polinema',
+      cacheKey: 'city:Malang:multi',
+      maxPerHub: 7,
     });
-  }, [placesReady, userLocation, gpsRegionLabel, gpsFetchNonce, filters.city, fetchNearbyPlaces]);
+  }, [
+    placesReady,
+    activeCampusHub,
+    userLocation,
+    gpsRegionLabel,
+    gpsFetchNonce,
+    filters.city,
+    fetchNearbyPlaces,
+    fetchMultiCampusPlaces,
+  ]);
 
   const loadDirectoryData = useCallback(async () => {
     try {
@@ -479,6 +513,12 @@ function CekDuluApp() {
   }
 
   function handleSearchGoogleMaps(queryText: string) {
+    const matchedHub = findCampusHubByLabel(queryText);
+    if (matchedHub) {
+      handleSelectCampusHub(matchedHub);
+      return;
+    }
+    setActiveCampusHub(null);
     const cityHint =
       filters.city === 'Surabaya'
         ? 'Surabaya'
@@ -488,6 +528,21 @@ function CekDuluApp() {
         ? 'Sekitar Anda'
         : 'Malang';
     void searchPlacesByText(queryText, cityHint, userLocation || undefined);
+  }
+
+  function handleSelectCampusHub(hub: CampusHub | null) {
+    setSelectedPlaceId('');
+    if (!hub) {
+      setActiveCampusHub(null);
+      setFilters((prev) => ({ ...prev, search: '' }));
+      return;
+    }
+    setActiveCampusHub(hub);
+    setFilters((prev) => ({
+      ...prev,
+      city: hub.city,
+      search: '',
+    }));
   }
 
   return (
@@ -516,9 +571,16 @@ function CekDuluApp() {
           <button
             type="button"
             onClick={() => navigateStudent('explore')}
-            className="font-display text-xl font-extrabold tracking-tight text-orange-600 whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer group"
           >
-            CekDulu
+            <img
+              src="/assets/aistudio/6138706429175600273_c514d000.jpg"
+              alt="Logo CekDulu"
+              className="w-9 h-9 rounded-xl object-cover bg-black ring-1 ring-black/10 shrink-0 transition-transform group-hover:scale-105"
+            />
+            <span className="font-display text-xl font-extrabold tracking-tight text-orange-600">
+              CekDulu
+            </span>
           </button>
 
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#574B43]">
@@ -724,9 +786,20 @@ function CekDuluApp() {
 
                 <FilterBar
                   filters={filters}
-                  onChange={setFilters}
-                  onReset={() => setFilters(INITIAL_FILTERS)}
+                  onChange={(next) => {
+                    if (next.city !== filters.city && activeCampusHub && activeCampusHub.city !== next.city) {
+                      setActiveCampusHub(null);
+                    }
+                    setFilters(next);
+                  }}
+                  onReset={() => {
+                    setActiveCampusHub(null);
+                    setSelectedPlaceId('');
+                    setFilters(INITIAL_FILTERS);
+                  }}
                   totalResults={filteredPlaces.length}
+                  activeCampusId={activeCampusHub?.id || null}
+                  onSelectCampusHub={handleSelectCampusHub}
                   canSearchGoogleMaps={hasApiKey && placesReady}
                   gmapsSearchLoading={nearbyLoading}
                   onSearchGoogleMaps={handleSearchGoogleMaps}
@@ -885,8 +958,15 @@ function CekDuluApp() {
         )}
 
         <footer className="pt-6 pb-4 border-t border-[#EADFD3] text-xs text-[#6B5B51] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <p>
-            <strong>CekDulu</strong> · Portal Kuliner & Spot Belajar Mahasiswa.
+          <p className="inline-flex items-center gap-2">
+            <img
+              src="/assets/aistudio/6138706429175600273_c514d000.jpg"
+              alt="Logo CekDulu"
+              className="w-6 h-6 rounded-lg object-cover bg-black ring-1 ring-black/10 shrink-0"
+            />
+            <span>
+              <strong>CekDulu</strong> · Portal Kuliner & Spot Belajar Mahasiswa.
+            </span>
           </p>
           <p>
             Temukan kafe, warung, dan tempat belajar sesuai budget sebelum berangkat.

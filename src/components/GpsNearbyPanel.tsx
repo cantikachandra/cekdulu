@@ -20,6 +20,9 @@ interface GpsNearbyPanelProps {
 
 const FALLBACK_CAMPUS_AREAS: Array<{ label: string; lat: number; lng: number }> = [
   { label: 'Area UB Malang', lat: -7.9522, lng: 112.6139 },
+  { label: 'Area UM Malang', lat: -7.9612, lng: 112.6174 },
+  { label: 'Area UMM Tlogomas', lat: -7.9211, lng: 112.5993 },
+  { label: 'Area Polinema', lat: -7.9467, lng: 112.6156 },
   { label: 'Area ITS Surabaya', lat: -7.2823, lng: 112.7949 },
   { label: 'Area Unair Surabaya', lat: -7.2725, lng: 112.7581 },
 ];
@@ -194,7 +197,9 @@ export function GpsNearbyPanel({
                         </button>
 
                         <p className="text-[11px] text-[#6B5B51] line-clamp-1 mt-0.5">
-                          {place.address}
+                          {place.openHoursToday
+                            ? `Jam: ${place.openHoursToday}`
+                            : place.address}
                         </p>
 
                         {place.gmapsRating ? (

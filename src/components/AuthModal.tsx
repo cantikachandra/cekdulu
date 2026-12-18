@@ -59,13 +59,22 @@ export function AuthModal() {
     >
       <div className="w-full max-w-md bg-white border border-[#EADFD3] rounded-3xl shadow-xl overflow-hidden">
         <div className="px-6 py-4 bg-[#FFFBF5] border-b border-[#EADFD3] flex items-center justify-between">
-          <div>
-            <p className="font-display text-lg font-extrabold text-orange-600">CekDulu</p>
-            <p className="text-xs text-[#6B5B51]">
-              {mode === 'login'
-                ? 'Masuk dengan Email & Password'
-                : 'Daftar Akun Baru CekDulu'}
-            </p>
+          <div className="flex items-center gap-3">
+            <img
+              src="/assets/aistudio/6138706429175600273_c514d000.jpg"
+              alt="Logo CekDulu"
+              className="w-9 h-9 rounded-xl object-cover bg-black ring-1 ring-black/10 shrink-0"
+            />
+            <div>
+              <p className="font-display text-lg font-extrabold text-orange-600 leading-tight">
+                CekDulu
+              </p>
+              <p className="text-xs text-[#6B5B51]">
+                {mode === 'login'
+                  ? 'Masuk dengan Email & Password'
+                  : 'Daftar Akun Baru CekDulu'}
+              </p>
+            </div>
           </div>
           <button
             type="button"

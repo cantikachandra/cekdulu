@@ -21,6 +21,7 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
+  Globe,
   MapPin,
   MessageSquarePlus,
   Navigation,
@@ -144,6 +145,30 @@ export function PlaceDetailModal({
   const [menusLoading, setMenusLoading] = useState(true);
   const [reports, setReports] = useState<StudentReport[]>([]);
   const [reportsLoading, setReportsLoading] = useState(true);
+  const [activePhotoIdx, setActivePhotoIdx] = useState(0);
+
+  useEffect(() => {
+    setActivePhotoIdx(0);
+  }, [place.id]);
+
+  const galleryPhotos = useMemo(() => {
+    if (place.gmapsPhotos && place.gmapsPhotos.length > 0) {
+      return place.gmapsPhotos;
+    }
+    const fallbackUri = place.gmapsPhotoUri || place.coverImage;
+    if (fallbackUri) {
+      return [
+        {
+          uri: fallbackUri,
+          attribution: place.gmapsPhotoUri ? place.gmapsPhotoAttribution : undefined,
+        },
+      ];
+    }
+    return [];
+  }, [place.gmapsPhotos, place.gmapsPhotoUri, place.gmapsPhotoAttribution, place.coverImage]);
+
+  const activePhoto = galleryPhotos[activePhotoIdx] || galleryPhotos[0];
+  const todayScheduleIndex = (new Date().getDay() + 6) % 7;
 
   // Report form state
   const [crowdLevel, setCrowdLevel] = useState<CrowdLevel>(place.crowdLevel);
@@ -347,18 +372,45 @@ export function PlaceDetailModal({
           </div>
 
           <div className="p-4 sm:p-6 space-y-6">
-            {/* Hero Summary Split */}
+            {/* Hero Summary Split with Photo Gallery */}
             <div className="grid grid-cols-1 md:grid-cols-5 gap-5 items-stretch">
-              <div className="md:col-span-2 rounded-2xl overflow-hidden border border-[#EADFD3]">
-                <PlaceMedia
-                  src={place.gmapsPhotoUri || place.coverImage}
-                  alt={place.gmapsTitle || place.name}
-                  title={place.gmapsTitle || place.name}
-                  category={place.category}
-                  svgTheme={place.svgTheme}
-                  attribution={place.gmapsPhotoUri ? place.gmapsPhotoAttribution : undefined}
-                  className="w-full h-56 md:h-full min-h-[220px]"
-                />
+              <div className="md:col-span-2 flex flex-col gap-2">
+                <div className="rounded-2xl overflow-hidden border border-[#EADFD3] flex-1 min-h-[220px]">
+                  <PlaceMedia
+                    src={activePhoto?.uri}
+                    alt={`${place.gmapsTitle || place.name} foto ${activePhotoIdx + 1}`}
+                    title={place.gmapsTitle || place.name}
+                    category={place.category}
+                    svgTheme={place.svgTheme}
+                    attribution={activePhoto?.attribution}
+                    className="w-full h-60 md:h-full min-h-[220px]"
+                  />
+                </div>
+                {galleryPhotos.length > 1 && (
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {galleryPhotos.slice(0, 5).map((photoItem, idx) => (
+                      <button
+                        key={`${place.id}_photo_${idx}`}
+                        type="button"
+                        onClick={() => setActivePhotoIdx(idx)}
+                        aria-label={`Lihat foto ${idx + 1} ${place.gmapsTitle || place.name}`}
+                        className={`relative h-14 rounded-lg overflow-hidden border-2 transition-colors cursor-pointer ${
+                          idx === activePhotoIdx
+                            ? 'border-orange-600'
+                            : 'border-[#EADFD3] hover:border-orange-300 opacity-80 hover:opacity-100'
+                        }`}
+                      >
+                        <img
+                          src={photoItem.uri}
+                          alt={`${place.gmapsTitle || place.name} thumbnail ${idx + 1}`}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="md:col-span-3 bg-white border border-[#EADFD3] rounded-2xl p-5 flex flex-col justify-between gap-4">
@@ -389,10 +441,12 @@ export function PlaceDetailModal({
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-[#F3E9DD]">
                   <div>
                     <p className="text-[11px] text-[#6B5B51]">Estimasi / Orang</p>
-                    <p className="font-mono text-sm font-bold text-[#1E1611] tabular-nums mt-0.5">
-                      {place.priceMax > 0
+                    <p className="font-mono text-xs sm:text-sm font-bold text-[#1E1611] tabular-nums mt-0.5">
+                      {place.priceRangeText
+                        ? place.priceRangeText
+                        : place.priceMax > 0
                         ? `${formatRupiah(place.priceMin)}–${formatRupiah(place.priceMax)}`
-                        : 'Cek Google Maps'}
+                        : 'Cek di menu'}
                     </p>
                   </div>
                   <div>
@@ -416,31 +470,63 @@ export function PlaceDetailModal({
                 </div>
 
                 {/* Hours & Facilities */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#F3E9DD] text-xs">
-                  <span className="inline-flex items-center gap-1.5 text-[#1E1611] font-medium">
-                    <Clock className="w-3.5 h-3.5 text-orange-600" />
-                    <span className={place.isOpen ? 'text-emerald-700 font-semibold' : 'text-rose-700 font-semibold'}>
-                      {place.isOpen ? 'Buka' : 'Tutup'}
-                    </span>
-                    <span>· {place.openHours}</span>
-                  </span>
-
-                  <div className="flex flex-wrap items-center gap-3 text-[#574B43]">
-                    <span className="inline-flex items-center gap-1">
-                      <Wifi className="w-3.5 h-3.5 text-orange-600" />
-                      {place.hasWifi ? 'WiFi Tersedia' : 'Tanpa WiFi'}
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <Zap className="w-3.5 h-3.5 text-orange-600" />
-                      {place.hasOutlets ? 'Stopkontak' : 'Terbatas'}
-                    </span>
-                    {place.hasAc && (
-                      <span className="inline-flex items-center gap-1">
-                        <Wind className="w-3.5 h-3.5 text-orange-600" />
-                        Ber-AC
+                <div className="space-y-3 pt-3 border-t border-[#F3E9DD] text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[#1E1611] font-medium">
+                      <Clock className="w-3.5 h-3.5 text-orange-600" />
+                      <span
+                        className={
+                          place.isOpen
+                            ? 'text-emerald-700 font-semibold'
+                            : 'text-rose-700 font-semibold'
+                        }
+                      >
+                        {place.isOpen ? 'Buka Sekarang' : 'Tutup Sekarang'}
                       </span>
-                    )}
+                      <span>
+                        · {place.openHoursToday || place.openHours}
+                      </span>
+                    </span>
+
+                    <div className="flex flex-wrap items-center gap-3 text-[#574B43]">
+                      <span className="inline-flex items-center gap-1">
+                        <Wifi className="w-3.5 h-3.5 text-orange-600" />
+                        {place.hasWifi ? 'WiFi Tersedia' : 'Cek di lokasi'}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Zap className="w-3.5 h-3.5 text-orange-600" />
+                        {place.hasOutlets ? 'Stopkontak' : 'Terbatas'}
+                      </span>
+                      {place.hasAc && (
+                        <span className="inline-flex items-center gap-1">
+                          <Wind className="w-3.5 h-3.5 text-orange-600" />
+                          Ber-AC
+                        </span>
+                      )}
+                    </div>
                   </div>
+
+                  {place.openHoursSchedule && place.openHoursSchedule.length > 0 && (
+                    <div className="bg-[#FFFBF5] border border-[#EADFD3] rounded-xl p-3">
+                      <p className="text-[11px] font-semibold text-[#1E1611] mb-1.5">
+                        Jadwal Buka & Tutup Mingguan
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-[11px] tabular-nums">
+                        {place.openHoursSchedule.map((line, idx) => (
+                          <p
+                            key={`${place.id}_sched_${idx}`}
+                            className={
+                              idx === todayScheduleIndex
+                                ? 'font-bold text-orange-800'
+                                : 'text-[#574B43]'
+                            }
+                          >
+                            {line}
+                          </p>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -514,19 +600,65 @@ export function PlaceDetailModal({
                 <div className="flex items-center justify-between">
                   <h3 className="font-display text-base font-bold text-[#1E1611] flex items-center gap-2">
                     <Utensils className="w-4 h-4 text-orange-600" />
-                    Daftar Menu & Harga
+                    Daftar Menu, Layanan & Harga
                   </h3>
                   <span className="text-xs text-[#6B5B51] tabular-nums">
                     {menus.length} item
                   </span>
                 </div>
 
+                {/* Price estimate & available dining/menu services */}
+                <div className="bg-[#FFFBF5] border border-[#EADFD3] rounded-xl p-3.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="text-[#6B5B51]">Estimasi harga per orang</span>
+                    <span className="font-mono font-bold text-[#1E1611] tabular-nums">
+                      {place.priceRangeText
+                        ? place.priceRangeText
+                        : place.priceMax > 0
+                        ? `${formatRupiah(place.priceMin)}–${formatRupiah(place.priceMax)}/org`
+                        : 'Lihat langsung di menu'}
+                    </span>
+                  </div>
+                  {place.servesOptions && place.servesOptions.length > 0 && (
+                    <div className="pt-2 border-t border-[#F3E9DD] text-xs">
+                      <span className="text-[#6B5B51]">Tersedia: </span>
+                      <span className="font-medium text-[#1E1611]">
+                        {place.servesOptions.join(' · ')}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
                 {menusLoading ? (
                   <p className="text-xs text-[#6B5B51]">Memuat daftar menu...</p>
                 ) : menus.length === 0 ? (
-                  <p className="text-xs text-[#6B5B51] py-4">
-                    Belum ada daftar menu yang ditambahkan oleh pemilik kedai.
-                  </p>
+                  <div className="bg-[#FFF7ED] border border-orange-200 rounded-xl p-4 space-y-3">
+                    <p className="text-xs text-[#574B43] leading-relaxed">
+                      Daftar menu detail per item belum ditambahkan oleh pemilik kedai di CekDulu. Kamu tetap bisa melihat foto menu dan kisaran harga asli pengunjung melalui Google Maps.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <a
+                        href={buildGoogleMapsSearchUrl(place)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[38px] px-3.5 py-2 rounded-xl bg-orange-600 text-white text-xs font-semibold hover:bg-orange-700 inline-flex items-center gap-1.5"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        Lihat Menu & Harga di Google Maps
+                      </a>
+                      {place.websiteUri && (
+                        <a
+                          href={place.websiteUri}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[38px] px-3.5 py-2 rounded-xl border border-orange-300 bg-white text-orange-800 text-xs font-semibold hover:bg-orange-50 inline-flex items-center gap-1.5"
+                        >
+                          <Globe className="w-3.5 h-3.5" />
+                          Website / Menu Kedai
+                        </a>
+                      )}
+                    </div>
+                  </div>
                 ) : (
                   <div className="divide-y divide-[#F3E9DD]">
                     {menus.map((item) => (

@@ -58,6 +58,11 @@ export interface PlacePhotoAttribution {
   uri?: string;
 }
 
+export interface PlacePhotoItem {
+  uri: string;
+  attribution?: PlacePhotoAttribution;
+}
+
 export interface PlaceRecord {
   id: string;
   ownerId: string;
@@ -68,14 +73,18 @@ export interface PlaceRecord {
   address: string;
   googlePlaceId?: string;
   googleMapsUri?: string;
+  websiteUri?: string;
   lat: number;
   lng: number;
   distanceKm: number;
   gpsDistanceKm?: number;
   priceMin: number;
   priceMax: number;
+  priceRangeText?: string;
   hasPriceEstimate?: boolean;
   openHours: string;
+  openHoursToday?: string;
+  openHoursSchedule?: string[];
   isOpen: boolean;
   crowdLevel: CrowdLevel;
   cleanlinessRating: number;
@@ -85,11 +94,13 @@ export interface PlaceRecord {
   studyFriendly: boolean;
   hasOutlets: boolean;
   hasAc: boolean;
+  servesOptions?: string[];
   isVerified: boolean;
   isFromGoogleMaps?: boolean;
   gmapsTitle?: string;
   gmapsPhotoUri?: string;
   gmapsPhotoAttribution?: PlacePhotoAttribution;
+  gmapsPhotos?: PlacePhotoItem[];
   gmapsRating?: number;
   gmapsUserRatingCount?: number;
   coverImage?: string;

@@ -97,19 +97,27 @@ export function PlaceCard({
 
             {/* Key stats row */}
             <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-              {place.priceMax > 0 ? (
+              {place.priceRangeText ? (
+                <span className="font-mono font-semibold text-[#1E1611] tabular-nums">
+                  {place.priceRangeText}
+                </span>
+              ) : place.priceMax > 0 ? (
                 <span className="font-mono font-semibold text-[#1E1611] tabular-nums">
                   {formatRupiah(place.priceMin)}–{formatRupiah(place.priceMax)}/org
                 </span>
               ) : (
                 <span className="font-medium text-[#574B43]">
-                  Cek harga di Google Maps
+                  Cek harga menu
                 </span>
               )}
               <span aria-hidden="true" className="text-[#D6C7B8]">|</span>
               <span className={place.isOpen ? 'font-medium text-emerald-700' : 'font-medium text-rose-700'}>
                 {place.isOpen ? 'Buka' : 'Tutup'}
-                {!place.isFromGoogleMaps ? ` (${place.openHours})` : ''}
+                {place.openHoursToday
+                  ? ` · ${place.openHoursToday}`
+                  : place.openHours && !place.openHours.toLowerCase().includes('google maps')
+                  ? ` · ${place.openHours}`
+                  : ''}
               </span>
               <span aria-hidden="true" className="text-[#D6C7B8]">|</span>
               {place.gmapsRating ? (
@@ -127,8 +135,8 @@ export function PlaceCard({
               )}
             </div>
 
-            {/* Clean inline facilities & data source label */}
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#6B5B51]">
+            {/* Clean inline facilities & menu/service tags */}
+            <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#6B5B51]">
               {place.hasWifi && (
                 <span className="inline-flex items-center gap-1">
                   <Wifi className="w-3.5 h-3.5 text-orange-600" />
@@ -141,7 +149,13 @@ export function PlaceCard({
                   Stopkontak
                 </span>
               )}
-              {place.studyFriendly && <span>Nyaman Belajar</span>}
+              {place.servesOptions && place.servesOptions.length > 0 ? (
+                <span className="text-[#574B43]">
+                  {place.servesOptions.slice(0, 4).join(' · ')}
+                </span>
+              ) : (
+                place.studyFriendly && <span>Nyaman Belajar</span>
+              )}
               {!place.isFromGoogleMaps && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -150,16 +164,18 @@ export function PlaceCard({
                   </span>
                 </>
               )}
-              <span aria-hidden="true">·</span>
-              <span
-                className={
-                  place.isVerified
-                    ? 'text-emerald-700 font-medium'
-                    : 'text-orange-700 font-medium'
-                }
-              >
-                {place.isVerified ? 'Terverifikasi Pemilik' : 'Data Google Maps'}
-              </span>
+              {place.gmapsPhotos && place.gmapsPhotos.length > 1 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">{place.gmapsPhotos.length} foto</span>
+                </>
+              )}
+              {place.isVerified && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-emerald-700 font-medium">Terverifikasi Pemilik</span>
+                </>
+              )}
             </div>
           </div>
 
