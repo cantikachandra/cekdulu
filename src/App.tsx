@@ -6,6 +6,7 @@ import {
   LogOut,
   Scale,
   Store,
+  Trophy,
   UserCheck,
 } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -14,10 +15,14 @@ import { FilterBar } from './components/FilterBar';
 import { GpsNearbyPanel } from './components/GpsNearbyPanel';
 import { PlaceCard } from './components/PlaceCard';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { GamificationProvider, useGamification } from './contexts/GamificationContext';
 import { GooglePlacesProvider, useGooglePlaces } from './contexts/GooglePlacesContext';
 
 const AuthModal = lazy(() =>
   import('./components/AuthModal').then((m) => ({ default: m.AuthModal }))
+);
+const CommunityHub = lazy(() =>
+  import('./components/CommunityHub').then((m) => ({ default: m.CommunityHub }))
 );
 const CompareView = lazy(() =>
   import('./components/CompareView').then((m) => ({ default: m.CompareView }))
@@ -44,7 +49,7 @@ import type {
   PlaceRecord,
 } from './types/cekdulu';
 
-type StudentTab = 'explore' | 'compare' | 'favorites';
+type StudentTab = 'explore' | 'compare' | 'favorites' | 'community';
 
 const INITIAL_FILTERS: PlaceFilters = {
   search: '',
@@ -86,6 +91,8 @@ function CekDuluApp() {
     enrichPlaceById,
     retryActiveSearch,
   } = useGooglePlaces();
+
+  const { getPlaceCrowdAggregation, myAvailableXp } = useGamification();
 
   const [quotaExceeded, setQuotaExceeded] = useState(false);
   const [studentTab, setStudentTab] = useState<StudentTab>('explore');
@@ -665,6 +672,17 @@ function CekDuluApp() {
             </button>
             <button
               type="button"
+              onClick={() => navigateStudent('community')}
+              className={`hover:text-[#1E1611] hover:underline underline-offset-4 whitespace-nowrap shrink-0 cursor-pointer ${
+                workspaceMode === 'mahasiswa' && studentTab === 'community'
+                  ? 'text-orange-700 font-semibold underline'
+                  : ''
+              }`}
+            >
+              Komunitas
+            </button>
+            <button
+              type="button"
               onClick={() => void setWorkspaceMode('pemilik')}
               className={`hover:text-[#1E1611] hover:underline underline-offset-4 whitespace-nowrap shrink-0 cursor-pointer ${
                 workspaceMode === 'pemilik'
@@ -800,6 +818,21 @@ function CekDuluApp() {
                 >
                   Tersimpan ({favoriteIds.length})
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setStudentTab('community')}
+                  className={`min-h-[40px] px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 tabular-nums ${
+                    studentTab === 'community'
+                      ? 'bg-white text-[#1E1611] shadow-xs'
+                      : 'text-[#574B43] hover:text-[#1E1611]'
+                  }`}
+                >
+                  <Trophy className="w-3.5 h-3.5 text-orange-600" />
+                  <span>
+                    Komunitas &amp; Reward
+                    {user && myAvailableXp > 0 ? ` · ${myAvailableXp} XP` : ''}
+                  </span>
+                </button>
               </div>
             </div>
 
@@ -916,20 +949,25 @@ function CekDuluApp() {
                         )}
                       </div>
                     ) : (
-                      filteredPlaces.map((place) => (
-                        <PlaceCard
-                          key={place.id}
-                          place={place}
-                          isSelected={selectedPlace?.id === place.id}
-                          isFavorite={favoriteIds.includes(place.id)}
-                          isCompared={compareIds.includes(place.id)}
-                          hasGps={Boolean(userLocation)}
-                          onSelectOnMap={(p) => setSelectedPlaceId(p.id)}
-                          onOpenDetail={(p) => setDetailPlaceId(p.id)}
-                          onToggleFavorite={(id) => void handleToggleFavorite(id)}
-                          onToggleCompare={handleToggleCompare}
-                        />
-                      ))
+                      filteredPlaces.map((place) => {
+                        const agg = getPlaceCrowdAggregation(place.id);
+                        return (
+                          <PlaceCard
+                            key={place.id}
+                            place={place}
+                            isSelected={selectedPlace?.id === place.id}
+                            isFavorite={favoriteIds.includes(place.id)}
+                            isCompared={compareIds.includes(place.id)}
+                            hasGps={Boolean(userLocation)}
+                            communityCrowdLabel={agg?.label}
+                            communityCrowdText={agg?.summaryText}
+                            onSelectOnMap={(p) => setSelectedPlaceId(p.id)}
+                            onOpenDetail={(p) => setDetailPlaceId(p.id)}
+                            onToggleFavorite={(id) => void handleToggleFavorite(id)}
+                            onToggleCompare={handleToggleCompare}
+                          />
+                        );
+                      })
                     )}
                   </div>
                 </div>
@@ -995,26 +1033,43 @@ function CekDuluApp() {
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {favoritePlaces.map((place) => (
-                      <PlaceCard
-                        key={place.id}
-                        place={place}
-                        isSelected={selectedPlace?.id === place.id}
-                        isFavorite={true}
-                        isCompared={compareIds.includes(place.id)}
-                        hasGps={Boolean(userLocation)}
-                        onSelectOnMap={(p) => {
-                          setSelectedPlaceId(p.id);
-                          setStudentTab('explore');
-                        }}
-                        onOpenDetail={(p) => setDetailPlaceId(p.id)}
-                        onToggleFavorite={(id) => void handleToggleFavorite(id)}
-                        onToggleCompare={handleToggleCompare}
-                      />
-                    ))}
+                    {favoritePlaces.map((place) => {
+                      const agg = getPlaceCrowdAggregation(place.id);
+                      return (
+                        <PlaceCard
+                          key={place.id}
+                          place={place}
+                          isSelected={selectedPlace?.id === place.id}
+                          isFavorite={true}
+                          isCompared={compareIds.includes(place.id)}
+                          hasGps={Boolean(userLocation)}
+                          communityCrowdLabel={agg?.label}
+                          communityCrowdText={agg?.summaryText}
+                          onSelectOnMap={(p) => {
+                            setSelectedPlaceId(p.id);
+                            setStudentTab('explore');
+                          }}
+                          onOpenDetail={(p) => setDetailPlaceId(p.id)}
+                          onToggleFavorite={(id) => void handleToggleFavorite(id)}
+                          onToggleCompare={handleToggleCompare}
+                        />
+                      );
+                    })}
                   </div>
                 )}
               </section>
+            )}
+
+            {studentTab === 'community' && (
+              <Suspense
+                fallback={
+                  <div className="bg-white border border-[#EADFD3] rounded-2xl p-6 text-sm text-[#6B5B51]">
+                    Memuat Komunitas &amp; Reward...
+                  </div>
+                }
+              >
+                <CommunityHub onGoExplore={() => setStudentTab('explore')} />
+              </Suspense>
             )}
           </div>
         )}
@@ -1039,7 +1094,7 @@ function CekDuluApp() {
       {/* Mobile Bottom Tab Bar */}
       <nav
         aria-label="Navigasi mobile CekDulu"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#EADFD3] grid grid-cols-4 h-16"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#EADFD3] grid grid-cols-5 h-16"
       >
         <button
           type="button"
@@ -1063,7 +1118,7 @@ function CekDuluApp() {
           }`}
         >
           <Scale className="w-5 h-5" />
-          Banding ({compareIds.length})
+          Banding
         </button>
         <button
           type="button"
@@ -1076,6 +1131,18 @@ function CekDuluApp() {
         >
           <Bookmark className="w-5 h-5" />
           Favorit
+        </button>
+        <button
+          type="button"
+          onClick={() => navigateStudent('community')}
+          className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer ${
+            workspaceMode === 'mahasiswa' && studentTab === 'community'
+              ? 'text-orange-600 font-semibold'
+              : 'text-[#6B5B51]'
+          }`}
+        >
+          <Trophy className="w-5 h-5" />
+          Komunitas
         </button>
         <button
           type="button"
@@ -1118,9 +1185,11 @@ export default function App() {
   return (
     <ErrorBoundary>
       <AuthProvider>
-        <GooglePlacesProvider>
-          <CekDuluApp />
-        </GooglePlacesProvider>
+        <GamificationProvider>
+          <GooglePlacesProvider>
+            <CekDuluApp />
+          </GooglePlacesProvider>
+        </GamificationProvider>
       </AuthProvider>
     </ErrorBoundary>
   );

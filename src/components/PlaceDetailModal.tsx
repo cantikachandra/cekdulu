@@ -57,6 +57,7 @@ import type {
   StudentReport,
   WifiQuality,
 } from '../types/cekdulu';
+import { PlaceContributePanel } from './PlaceContributePanel';
 import { PlaceMedia } from './PlaceMedia';
 
 interface PlaceDetailModalProps {
@@ -703,6 +704,9 @@ export function PlaceDetailModal({
                 )}
               </div>
             </section>
+
+            {/* Community Crowdsourcing & Gamification Panel */}
+            <PlaceContributePanel place={place} userLocation={userLocation} />
 
             {/* Verified Owner Notice */}
             {place.isVerified && (

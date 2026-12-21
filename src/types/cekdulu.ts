@@ -138,3 +138,111 @@ export interface PlaceFilters {
   onlyOutlets: boolean;
   onlyMusholla?: boolean;
 }
+
+export type CampusName =
+  | 'UB'
+  | 'UM'
+  | 'UMM'
+  | 'Polinema'
+  | 'Unair'
+  | 'ITS'
+  | 'UPN'
+  | 'Lainnya';
+
+export type QuickCrowdOption =
+  | 'sangat_sepi'
+  | 'sedang_nyaman'
+  | 'penuh_antre'
+  | 'sangat_padat';
+
+export type ContributionType =
+  | 'crowd_check'
+  | 'menu_photo'
+  | 'price_verify'
+  | 'menu_sold_out'
+  | 'hours_confirm'
+  | 'facility_report';
+
+export type PriceChangeStatus = 'sesuai' | 'naik' | 'turun';
+
+export type OpenStatusReport = 'buka' | 'tutup_awal' | 'libur' | 'renovasi';
+
+export type WifiStatusReport = 'lancar' | 'cukup' | 'lelet';
+export type OutletStatusReport = 'berfungsi' | 'terbatas' | 'rusak';
+export type MushollaStatusReport = 'bersih' | 'cukup' | 'tidak_ada';
+
+export interface CommunityContribution {
+  id: string;
+  placeId: string;
+  placeName: string;
+  authorId: string;
+  authorName: string;
+  authorCampus: CampusName;
+  type: ContributionType;
+  xpAwarded: number;
+  quickCrowd?: QuickCrowdOption;
+  menuItemName?: string;
+  priceChange?: PriceChangeStatus;
+  reportedPrice?: number;
+  photoDataUrl?: string;
+  statusUpdate?: OpenStatusReport;
+  locationVerified?: boolean;
+  wifiStatus?: WifiStatusReport;
+  outletStatus?: OutletStatusReport;
+  mushollaStatus?: MushollaStatusReport;
+  note?: string;
+  createdAtMs: number;
+  createdHour: number;
+  createdDateKey: string;
+  createdAt?: unknown;
+}
+
+export type BadgeId =
+  | 'food_explorer'
+  | 'active_reporter'
+  | 'price_guardian'
+  | 'night_owl';
+
+export interface BadgeStatus {
+  id: BadgeId;
+  title: string;
+  description: string;
+  unlocked: boolean;
+  progress: number;
+  target: number;
+}
+
+export interface LeaderboardEntry {
+  uid: string;
+  displayName: string;
+  campus: CampusName;
+  totalXp: number;
+  spentXp: number;
+  contributionCount: number;
+  distinctPlaceCount: number;
+  updatedAt?: unknown;
+}
+
+export interface RewardItem {
+  id: string;
+  title: string;
+  partnerLabel: string;
+  category: 'Voucher Off-Peak' | 'Kupon Makan' | 'Merchandise Kampus';
+  description: string;
+  xpCost: number;
+  validNote: string;
+}
+
+export interface RewardRedemption {
+  id: string;
+  userId: string;
+  rewardId: string;
+  rewardTitle: string;
+  partnerLabel: string;
+  xpCost: number;
+  couponCode: string;
+  status: 'aktif' | 'terpakai';
+  createdAtMs: number;
+  createdAt?: unknown;
+}
+

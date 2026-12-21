@@ -10,6 +10,8 @@ interface PlaceCardProps {
   isFavorite: boolean;
   isCompared: boolean;
   hasGps?: boolean;
+  communityCrowdLabel?: string;
+  communityCrowdText?: string;
   onSelectOnMap: (place: PlaceRecord) => void;
   onOpenDetail: (place: PlaceRecord) => void;
   onToggleFavorite: (placeId: string) => void;
@@ -22,6 +24,8 @@ export function PlaceCard({
   isFavorite,
   isCompared,
   hasGps = false,
+  communityCrowdLabel,
+  communityCrowdText,
   onSelectOnMap,
   onOpenDetail,
   onToggleFavorite,
@@ -158,16 +162,31 @@ export function PlaceCard({
               )}
             </div>
 
-            {/* Condition by operating hours & remaining seats */}
+            {/* Condition by live community check or operating hours & remaining seats */}
             <div className="mt-2.5 rounded-xl bg-[#FFFBF5] border border-[#F0E5D8] px-3 py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
               <span className="inline-flex items-center gap-1.5 min-w-0">
                 <Clock className="w-3.5 h-3.5 text-orange-600 shrink-0" />
-                <span className={`font-semibold ${crowdTone}`}>
-                  {condition.currentCrowdLabel}
-                </span>
-                <span className="text-[#6B5B51] hidden sm:inline truncate">
-                  · {condition.currentCrowdNote}
-                </span>
+                {communityCrowdLabel ? (
+                  <>
+                    <span className="font-semibold text-orange-700 truncate">
+                      {communityCrowdLabel}
+                    </span>
+                    {communityCrowdText && (
+                      <span className="text-[#6B5B51] hidden sm:inline truncate">
+                        · {communityCrowdText}
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <span className={`font-semibold ${crowdTone}`}>
+                      {condition.currentCrowdLabel}
+                    </span>
+                    <span className="text-[#6B5B51] hidden sm:inline truncate">
+                      · {condition.currentCrowdNote}
+                    </span>
+                  </>
+                )}
               </span>
               <span className="inline-flex items-center gap-1 font-mono font-semibold text-[#1E1611] tabular-nums shrink-0">
                 <Users className="w-3.5 h-3.5 text-orange-600" />

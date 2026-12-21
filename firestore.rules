@@ -248,5 +248,141 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isValidId(reportId) && isSignedIn() && (existing().authorId == request.auth.uid || isAdmin());
     }
+
+    // --- Crowdsourcing & Gamification Validation Blueprints ---
+    function isValidCampus(val) {
+      return val in ['UB', 'UM', 'UMM', 'Polinema', 'Unair', 'ITS', 'UPN', 'Lainnya'];
+    }
+
+    function isValidContribution(data) {
+      return data.keys().hasAll([
+          'placeId', 'placeName', 'authorId', 'authorName', 'authorCampus',
+          'type', 'xpAwarded', 'createdHour', 'createdDateKey', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'placeId', 'placeName', 'authorId', 'authorName', 'authorCampus',
+          'type', 'xpAwarded', 'quickCrowd', 'menuItemName', 'priceChange',
+          'reportedPrice', 'photoDataUrl', 'statusUpdate', 'locationVerified',
+          'wifiStatus', 'outletStatus', 'mushollaStatus', 'note',
+          'createdHour', 'createdDateKey', 'createdAt'
+        ])
+        && isValidId(data.placeId)
+        && data.placeName is string && data.placeName.size() >= 1 && data.placeName.size() <= 120
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && isValidCampus(data.authorCampus)
+        && data.type in ['crowd_check', 'menu_photo', 'price_verify', 'menu_sold_out', 'hours_confirm', 'facility_report']
+        && (
+          (data.type == 'crowd_check' && data.xpAwarded == 10)
+          || (data.type == 'menu_sold_out' && data.xpAwarded == 10)
+          || (data.type == 'hours_confirm' && data.xpAwarded == 15)
+          || (data.type == 'facility_report' && data.xpAwarded == 15)
+          || (data.type == 'menu_photo' && data.xpAwarded == 25)
+          || (data.type == 'price_verify' && data.xpAwarded == 25)
+        )
+        && (!('quickCrowd' in data) || data.quickCrowd in ['sangat_sepi', 'sedang_nyaman', 'penuh_antre', 'sangat_padat'])
+        && (!('menuItemName' in data) || (data.menuItemName is string && data.menuItemName.size() <= 100))
+        && (!('priceChange' in data) || data.priceChange in ['sesuai', 'naik', 'turun'])
+        && (!('reportedPrice' in data) || (isNum(data.reportedPrice) && data.reportedPrice >= 500 && data.reportedPrice <= 2000000))
+        && (!('photoDataUrl' in data) || (
+          data.photoDataUrl is string
+          && data.photoDataUrl.size() <= 450000
+          && (
+            data.photoDataUrl.matches('^data:image/jpeg;base64,.*$')
+            || data.photoDataUrl.matches('^data:image/png;base64,.*$')
+            || data.photoDataUrl.matches('^data:image/webp;base64,.*$')
+          )
+        ))
+        && (!('statusUpdate' in data) || data.statusUpdate in ['buka', 'tutup_awal', 'libur', 'renovasi'])
+        && (!('locationVerified' in data) || data.locationVerified is bool)
+        && (!('wifiStatus' in data) || data.wifiStatus in ['lancar', 'cukup', 'lelet'])
+        && (!('outletStatus' in data) || data.outletStatus in ['berfungsi', 'terbatas', 'rusak'])
+        && (!('mushollaStatus' in data) || data.mushollaStatus in ['bersih', 'cukup', 'tidak_ada'])
+        && (!('note' in data) || (data.note is string && data.note.size() <= 300))
+        && isNum(data.createdHour) && data.createdHour >= 0 && data.createdHour <= 23
+        && data.createdDateKey is string && data.createdDateKey.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'campus', 'totalXp', 'spentXp',
+          'contributionCount', 'distinctPlaceCount', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'campus', 'totalXp', 'spentXp',
+          'contributionCount', 'distinctPlaceCount', 'updatedAt'
+        ])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && isValidCampus(data.campus)
+        && isNum(data.totalXp) && data.totalXp >= 0 && data.totalXp <= 1000000
+        && isNum(data.spentXp) && data.spentXp >= 0 && data.spentXp <= data.totalXp
+        && isNum(data.contributionCount) && data.contributionCount >= 0 && data.contributionCount <= 100000
+        && isNum(data.distinctPlaceCount) && data.distinctPlaceCount >= 0 && data.distinctPlaceCount <= 10000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRedemption(data) {
+      return data.keys().hasAll([
+          'userId', 'rewardId', 'rewardTitle', 'partnerLabel',
+          'xpCost', 'couponCode', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'rewardId', 'rewardTitle', 'partnerLabel',
+          'xpCost', 'couponCode', 'status', 'createdAt'
+        ])
+        && isValidId(data.userId)
+        && isValidId(data.rewardId)
+        && data.rewardTitle is string && data.rewardTitle.size() >= 2 && data.rewardTitle.size() <= 100
+        && data.partnerLabel is string && data.partnerLabel.size() >= 2 && data.partnerLabel.size() <= 100
+        && isNum(data.xpCost) && data.xpCost >= 10 && data.xpCost <= 5000
+        && data.couponCode is string && data.couponCode.matches('^CEK-[A-Z0-9]{2,6}-[A-Z0-9]{4,8}$')
+        && data.status in ['aktif', 'terpakai']
+        && data.createdAt is timestamp;
+    }
+
+    // 6. Community Contributions (Public Read, Authenticated Author Create)
+    match /contributions/{contributionId} {
+      allow get: if isValidId(contributionId);
+      allow list: if true;
+      allow create: if isValidId(contributionId) && isSignedIn()
+        && isValidContribution(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(contributionId) && isSignedIn() && (existing().authorId == request.auth.uid || isAdmin());
+    }
+
+    // 7. Public Campus Leaderboard Profiles (No PII / Email)
+    match /leaderboard/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if true;
+      allow create: if isValidId(userId) && isSignedIn() && isOwner(userId)
+        && isValidLeaderboardEntry(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isSignedIn() && isOwner(userId)
+        && isValidLeaderboardEntry(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 8. Reward Redemptions (Owner-Private Vouchers)
+    match /redemptions/{redemptionId} {
+      allow get: if isValidId(redemptionId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(redemptionId) && isSignedIn()
+        && isValidRedemption(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(redemptionId) && isSignedIn()
+        && (existing().userId == request.auth.uid || isAdmin())
+        && incoming().userId == existing().userId
+        && incoming().couponCode == existing().couponCode
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isValidId(redemptionId) && isAdmin();
+    }
   }
 }
