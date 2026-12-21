@@ -38,7 +38,8 @@ export function FilterBar({
     filters.crowd !== 'Semua' ||
     filters.onlyWifi ||
     filters.onlyStudyFriendly ||
-    filters.onlyOutlets;
+    filters.onlyOutlets ||
+    Boolean(filters.onlyMusholla);
 
   const trimmedQuery = filters.search.trim();
 
@@ -132,7 +133,7 @@ export function FilterBar({
       </div>
 
       {/* Dropdowns & toggles */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 pt-1 border-t border-[#F3E9DD]">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5 pt-1 border-t border-[#F3E9DD]">
         <select
           aria-label="Filter budget per orang"
           value={filters.maxBudget ?? ''}
@@ -232,6 +233,18 @@ export function FilterBar({
           }`}
         >
           Stopkontak
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onChange({ ...filters, onlyMusholla: !filters.onlyMusholla })}
+          className={`h-10 px-3 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+            filters.onlyMusholla
+              ? 'bg-orange-600 border-orange-600 text-white'
+              : 'bg-[#FFFBF5] border-[#EADFD3] text-[#574B43] hover:border-orange-300'
+          }`}
+        >
+          Musholla
         </button>
       </div>
 

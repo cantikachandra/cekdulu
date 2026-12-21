@@ -18,10 +18,13 @@ import {
 import {
   ArrowLeft,
   Bookmark,
+  Car,
   CheckCircle2,
   Clock,
+  Droplets,
   ExternalLink,
   Globe,
+  HelpCircle,
   MapPin,
   MessageSquarePlus,
   Navigation,
@@ -29,14 +32,17 @@ import {
   Share2,
   ShieldCheck,
   Sparkles,
+  Users,
   Utensils,
   Wifi,
   Wind,
+  XCircle,
   Zap,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { formatRelativeTime, formatRupiah } from '../lib/format';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { getPlaceConditionSummary } from '../lib/placeConditions';
 import {
   buildDirectionsUrl,
   buildGoogleMapsSearchUrl,
@@ -63,6 +69,31 @@ interface PlaceDetailModalProps {
   onToggleCompare: (placeId: string) => void;
 }
 
+function DetailMapUnavailable({ place }: { place: PlaceRecord }) {
+  return (
+    <div className="w-full h-72 sm:h-80 bg-gradient-to-br from-[#FFF7ED] to-[#FFFBF5] flex flex-col items-center justify-center p-6 text-center">
+      <div className="w-12 h-12 rounded-2xl bg-white border border-orange-200 flex items-center justify-center text-orange-600 mb-3">
+        <MapPin className="w-6 h-6" />
+      </div>
+      <p className="font-display text-sm font-bold text-[#1E1611]">
+        Google Maps Belum Dapat Dimuat
+      </p>
+      <p className="text-xs text-[#574B43] mt-1 max-w-xs">
+        Buka lokasi langsung melalui aplikasi atau situs Google Maps.
+      </p>
+      <a
+        href={buildGoogleMapsSearchUrl(place)}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="mt-3 min-h-[38px] px-4 py-2 rounded-xl bg-orange-600 text-white text-xs font-semibold hover:bg-orange-700 inline-flex items-center gap-1.5"
+      >
+        <ExternalLink className="w-3.5 h-3.5" />
+        Buka di Google Maps
+      </a>
+    </div>
+  );
+}
+
 function DetailInteractiveMap({
   place,
   userLocation,
@@ -74,25 +105,7 @@ function DetailInteractiveMap({
   const title = place.gmapsTitle || place.name;
 
   if (status === APILoadingStatus.FAILED || status === APILoadingStatus.AUTH_FAILURE) {
-    return (
-      <div className="p-6 bg-gradient-to-br from-[#FFF7ED] to-[#FFEDD5] text-center">
-        <p className="font-display text-sm font-bold text-[#1E1611]">
-          Peta Interaktif Tidak Dapat Dimuat
-        </p>
-        <p className="text-xs text-[#574B43] mt-1 max-w-md mx-auto">
-          Periksa konfigurasi Google Maps API key atau buka lokasi langsung melalui aplikasi Google Maps.
-        </p>
-        <a
-          href={buildGoogleMapsSearchUrl(place)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-orange-300 text-orange-800 text-xs font-semibold hover:bg-orange-50"
-        >
-          <ExternalLink className="w-3.5 h-3.5" />
-          Buka di Google Maps
-        </a>
-      </div>
-    );
+    return <DetailMapUnavailable place={place} />;
   }
 
   return (
@@ -145,31 +158,6 @@ export function PlaceDetailModal({
   const [menusLoading, setMenusLoading] = useState(true);
   const [reports, setReports] = useState<StudentReport[]>([]);
   const [reportsLoading, setReportsLoading] = useState(true);
-  const [activePhotoIdx, setActivePhotoIdx] = useState(0);
-  const [failedThumbs, setFailedThumbs] = useState<Set<number>>(() => new Set());
-
-  useEffect(() => {
-    setActivePhotoIdx(0);
-    setFailedThumbs(new Set());
-  }, [place.id]);
-
-  const galleryPhotos = useMemo(() => {
-    if (place.gmapsPhotos && place.gmapsPhotos.length > 0) {
-      return place.gmapsPhotos;
-    }
-    const fallbackUri = place.gmapsPhotoUri || place.coverImage;
-    if (fallbackUri) {
-      return [
-        {
-          uri: fallbackUri,
-          attribution: place.gmapsPhotoUri ? place.gmapsPhotoAttribution : undefined,
-        },
-      ];
-    }
-    return [];
-  }, [place.gmapsPhotos, place.gmapsPhotoUri, place.gmapsPhotoAttribution, place.coverImage]);
-
-  const activePhoto = galleryPhotos[activePhotoIdx] || galleryPhotos[0];
   const todayScheduleIndex = (new Date().getDay() + 6) % 7;
 
   // Report form state
@@ -179,6 +167,7 @@ export function PlaceDetailModal({
   const [wifiQuality, setWifiQuality] = useState<WifiQuality>(
     place.hasWifi ? 'Cepat' : 'Tidak Ada'
   );
+  const [reportSeats, setReportSeats] = useState<string>('');
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
@@ -229,6 +218,8 @@ export function PlaceDetailModal({
               cleanlinessRating: Number(data.cleanlinessRating || 4),
               comfortRating: Number(data.comfortRating || 4),
               wifiQuality: (data.wifiQuality as WifiQuality) || 'Cukup',
+              remainingSeats:
+                typeof data.remainingSeats === 'number' ? data.remainingSeats : undefined,
               note: String(data.note || ''),
               createdAtMs: ts?.toMillis ? ts.toMillis() : Date.now(),
             };
@@ -253,19 +244,32 @@ export function PlaceDetailModal({
       return {
         cleanliness: place.cleanlinessRating,
         comfort: place.comfortRating,
-        latestCrowd: place.crowdLevel,
+        latestCrowd: undefined as CrowdLevel | undefined,
+        latestSeats: undefined as number | undefined,
       };
     }
     const avgClean =
       reports.reduce((sum, r) => sum + r.cleanlinessRating, 0) / reports.length;
     const avgComfort =
       reports.reduce((sum, r) => sum + r.comfortRating, 0) / reports.length;
+    const seatReport = reports.find((r) => typeof r.remainingSeats === 'number');
     return {
       cleanliness: Number(((place.cleanlinessRating + avgClean) / 2).toFixed(1)),
       comfort: Number(((place.comfortRating + avgComfort) / 2).toFixed(1)),
-      latestCrowd: reports[0]?.crowdLevel || place.crowdLevel,
+      latestCrowd: reports[0]?.crowdLevel,
+      latestSeats: seatReport?.remainingSeats,
     };
   }, [reports, place]);
+
+  const condition = useMemo(
+    () =>
+      getPlaceConditionSummary(place, {
+        overrideCrowdLevel: computedStats.latestCrowd,
+        overrideRemainingSeats: computedStats.latestSeats,
+        hasStudentReports: reports.length > 0,
+      }),
+    [place, computedStats.latestCrowd, computedStats.latestSeats, reports.length]
+  );
 
   async function handleSubmitReport(e: React.FormEvent) {
     e.preventDefault();
@@ -280,7 +284,8 @@ export function PlaceDetailModal({
     setSubmitError('');
     setSubmitSuccess(false);
 
-    const payload = {
+    const parsedSeats = reportSeats.trim() === '' ? undefined : Math.max(0, Math.min(500, Math.round(Number(reportSeats))));
+    const payload: Record<string, unknown> = {
       placeId: place.id,
       authorId: user.uid,
       authorName: (user.displayName || 'Mahasiswa CekDulu').slice(0, 60),
@@ -291,6 +296,9 @@ export function PlaceDetailModal({
       note: trimmed,
       createdAt: serverTimestamp(),
     };
+    if (typeof parsedSeats === 'number' && Number.isFinite(parsedSeats)) {
+      payload.remainingSeats = parsedSeats;
+    }
 
     try {
       const docRef = await addDoc(collection(db, 'reports'), payload);
@@ -298,15 +306,18 @@ export function PlaceDetailModal({
         id: docRef.id,
         placeId: place.id,
         authorId: user.uid,
-        authorName: payload.authorName,
+        authorName: String(payload.authorName),
         crowdLevel,
         cleanlinessRating,
         comfortRating,
         wifiQuality,
+        remainingSeats:
+          typeof parsedSeats === 'number' && Number.isFinite(parsedSeats) ? parsedSeats : undefined,
         note: trimmed,
         createdAtMs: Date.now(),
       };
       setReports((prev) => [optimistic, ...prev]);
+      setReportSeats('');
       setNote('');
       setSubmitSuccess(true);
     } catch (err) {
@@ -374,54 +385,15 @@ export function PlaceDetailModal({
           </div>
 
           <div className="p-4 sm:p-6 space-y-6">
-            {/* Hero Summary Split with Photo Gallery */}
+            {/* Hero Summary Split with Uniform Place Icon */}
             <div className="grid grid-cols-1 md:grid-cols-5 gap-5 items-stretch">
-              <div className="md:col-span-2 flex flex-col gap-2">
+              <div className="md:col-span-2 flex flex-col">
                 <div className="rounded-2xl overflow-hidden border border-[#EADFD3] flex-1 min-h-[220px]">
                   <PlaceMedia
-                    src={activePhoto?.uri}
-                    alt={`${place.gmapsTitle || place.name} foto ${activePhotoIdx + 1}`}
-                    title={place.gmapsTitle || place.name}
-                    category={place.category}
-                    svgTheme={place.svgTheme}
-                    attribution={activePhoto?.attribution}
-                    className="w-full h-60 md:h-full min-h-[220px]"
+                    alt={`${place.gmapsTitle || place.name}`}
+                    className="w-full h-56 md:h-full min-h-[220px]"
                   />
                 </div>
-                {galleryPhotos.length > 1 && (
-                  <div className="grid grid-cols-5 gap-1.5">
-                    {galleryPhotos.slice(0, 5).map((photoItem, idx) =>
-                      failedThumbs.has(idx) ? null : (
-                        <button
-                          key={`${place.id}_photo_${idx}`}
-                          type="button"
-                          onClick={() => setActivePhotoIdx(idx)}
-                          aria-label={`Lihat foto ${idx + 1} ${place.gmapsTitle || place.name}`}
-                          className={`relative h-14 rounded-lg overflow-hidden border-2 transition-colors cursor-pointer ${
-                            idx === activePhotoIdx
-                              ? 'border-orange-600'
-                              : 'border-[#EADFD3] hover:border-orange-300 opacity-80 hover:opacity-100'
-                          }`}
-                        >
-                          <img
-                            src={photoItem.uri}
-                            alt={`${place.gmapsTitle || place.name} thumbnail ${idx + 1}`}
-                            loading="lazy"
-                            referrerPolicy="strict-origin-when-cross-origin"
-                            onError={() => {
-                              setFailedThumbs((prev) => {
-                                const next = new Set(prev);
-                                next.add(idx);
-                                return next;
-                              });
-                            }}
-                            className="w-full h-full object-cover"
-                          />
-                        </button>
-                      )
-                    )}
-                  </div>
-                )}
               </div>
 
               <div className="md:col-span-3 bg-white border border-[#EADFD3] rounded-2xl p-5 flex flex-col justify-between gap-4">
@@ -461,9 +433,9 @@ export function PlaceDetailModal({
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] text-[#6B5B51]">Keramaian</p>
+                    <p className="text-[11px] text-[#6B5B51]">Kondisi ({condition.currentPeriodLabel})</p>
                     <p className="text-sm font-bold text-orange-700 mt-0.5">
-                      {computedStats.latestCrowd}
+                      {condition.currentCrowdLabel.replace(`${condition.currentPeriodLabel}: `, '')}
                     </p>
                   </div>
                   <div>
@@ -558,12 +530,186 @@ export function PlaceDetailModal({
               </div>
             </div>
 
+            {/* Crowd Schedule, Remaining Seats & Complete Facilities */}
+            <section className="bg-white border border-[#EADFD3] rounded-2xl p-5 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#F3E9DD]">
+                <div>
+                  <h3 className="font-display text-base font-bold text-[#1E1611] flex items-center gap-2">
+                    <Users className="w-4 h-4 text-orange-600" />
+                    Kondisi Keramaian, Sisa Tempat & Fasilitas
+                  </h3>
+                  <p className="text-xs text-[#6B5B51] mt-0.5">
+                    {condition.currentCrowdNote} · Sumber: <strong className="text-[#1E1611]">{condition.sourceLabel}</strong>
+                  </p>
+                </div>
+                <span className="font-mono text-xs font-bold text-orange-800 bg-[#FFF4E6] border border-orange-200 px-3 py-1.5 rounded-xl tabular-nums self-start sm:self-center">
+                  {condition.remainingSeats > 0
+                    ? `${condition.isEstimate ? 'Est. sisa ±' : 'Sisa '}${condition.remainingSeats} dari ${condition.totalSeats} kursi`
+                    : 'Tutup saat ini'}
+                </span>
+              </div>
+
+              {/* Occupancy Progress Bar */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-[#1E1611]">
+                    {condition.currentCrowdLabel}
+                  </span>
+                  <span className="font-mono text-[#6B5B51] tabular-nums">
+                    Terisi ±{condition.occupancyPct}%
+                  </span>
+                </div>
+                <div className="w-full h-2.5 rounded-full bg-[#F3E9DD] overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      condition.occupancyPct >= 80
+                        ? 'bg-rose-500'
+                        : condition.occupancyPct >= 55
+                        ? 'bg-amber-500'
+                        : 'bg-emerald-500'
+                    }`}
+                    style={{ width: `${Math.min(100, Math.max(4, condition.occupancyPct))}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* Time-of-day crowd schedule */}
+              <div className="space-y-2.5">
+                <p className="text-xs font-semibold text-[#1E1611]">
+                  Pola Keramaian Berdasarkan Jam Operasional
+                </p>
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  {condition.slots.map((slot) => {
+                    const barColor = !slot.isOpenDuringSlot
+                      ? 'bg-neutral-300'
+                      : slot.level === 'Ramai'
+                      ? 'bg-rose-500'
+                      : slot.level === 'Sedang'
+                      ? 'bg-amber-500'
+                      : 'bg-emerald-500';
+                    const textColor = !slot.isOpenDuringSlot
+                      ? 'text-[#8C7A6B]'
+                      : slot.level === 'Ramai'
+                      ? 'text-rose-700'
+                      : slot.level === 'Sedang'
+                      ? 'text-amber-700'
+                      : 'text-emerald-700';
+
+                    return (
+                      <div
+                        key={slot.id}
+                        className={`rounded-xl border p-3 space-y-1.5 ${
+                          slot.isCurrent
+                            ? 'bg-[#FFF7ED] border-orange-400 ring-1 ring-orange-400/20'
+                            : 'bg-[#FFFBF5] border-[#EADFD3]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-bold text-[#1E1611]">
+                            {slot.label}
+                            {slot.isCurrent ? ' · Kini' : ''}
+                          </span>
+                          <span className="text-[10px] font-mono text-[#6B5B51] tabular-nums">
+                            {slot.timeRange}
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-[#EFE3D5] overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${barColor}`}
+                            style={{ width: `${slot.isOpenDuringSlot ? slot.occupancyPct : 0}%` }}
+                          />
+                        </div>
+                        <p className={`text-xs font-semibold ${textColor}`}>
+                          {!slot.isOpenDuringSlot
+                            ? 'Tutup'
+                            : slot.level === 'Sepi'
+                            ? 'Agak Sepi'
+                            : slot.level === 'Ramai'
+                            ? 'Ramai'
+                            : 'Agak Ramai'}
+                        </p>
+                        <p className="text-[11px] text-[#574B43] leading-snug">
+                          {slot.description}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Facilities checklist: Stopkontak, Musholla, WiFi, AC, Toilet, Parkir */}
+              <div className="space-y-2.5 pt-2 border-t border-[#F3E9DD]">
+                <p className="text-xs font-semibold text-[#1E1611]">
+                  Ketersediaan Fasilitas (Stopkontak, Musholla &amp; Lainnya)
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {condition.facilities.map((fac) => {
+                    const renderIcon = () => {
+                      switch (fac.key) {
+                        case 'outlets':
+                          return <Zap className="w-4 h-4 shrink-0" />;
+                        case 'wifi':
+                          return <Wifi className="w-4 h-4 shrink-0" />;
+                        case 'ac':
+                          return <Wind className="w-4 h-4 shrink-0" />;
+                        case 'parking':
+                          return <Car className="w-4 h-4 shrink-0" />;
+                        case 'toilet':
+                          return <Droplets className="w-4 h-4 shrink-0" />;
+                        default:
+                          return <CheckCircle2 className="w-4 h-4 shrink-0" />;
+                      }
+                    };
+                    const badgeIcon =
+                      fac.status === 'available' ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      ) : fac.status === 'unavailable' ? (
+                        <XCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                      ) : (
+                        <HelpCircle className="w-3.5 h-3.5 text-[#8C7A6B] shrink-0" />
+                      );
+                    const boxStyle =
+                      fac.status === 'available'
+                        ? 'bg-emerald-50/60 border-emerald-200 text-emerald-950'
+                        : fac.status === 'unavailable'
+                        ? 'bg-rose-50/50 border-rose-200/80 text-[#574B43]'
+                        : 'bg-[#FFFBF5] border-[#EADFD3] text-[#574B43]';
+
+                    return (
+                      <div
+                        key={fac.key}
+                        className={`rounded-xl border p-3 flex items-start gap-2.5 ${boxStyle}`}
+                      >
+                        <div className="mt-0.5 text-orange-600">{renderIcon()}</div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-xs font-bold text-[#1E1611] truncate">
+                              {fac.label}
+                            </span>
+                            {badgeIcon}
+                          </div>
+                          <p className="text-[11px] mt-0.5 leading-snug">
+                            {fac.detail}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                {condition.isEstimate && (
+                  <p className="text-[11px] text-[#8C7A6B]">
+                    Catatan: Untuk tempat yang belum terverifikasi pemilik, pola jam ramai dan sisa kursi dihitung sebagai estimasi otomatis. Status fasilitas bertanda &ldquo;Cek di lokasi&rdquo; bisa dikonfirmasi langsung atau melalui laporan mahasiswa.
+                  </p>
+                )}
+              </div>
+            </section>
+
             {/* Verified Owner Notice */}
             {place.isVerified && (
               <div className="rounded-2xl p-3.5 border bg-emerald-50/70 border-emerald-200 text-emerald-900 flex items-start gap-3 text-xs leading-relaxed">
                 <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
                 <p>
-                  <strong>Terverifikasi Pemilik Kedai:</strong> Jam operasional, daftar menu, dan status keramaian dikelola langsung oleh pemilik tempat di portal CekDulu.
+                  <strong>Terverifikasi Pemilik Kedai:</strong> Jam operasional, kapasitas kursi, fasilitas, dan daftar menu dikelola langsung oleh pemilik tempat di portal CekDulu.
                 </p>
               </div>
             )}
@@ -600,23 +746,7 @@ export function PlaceDetailModal({
               {apiKey ? (
                 <DetailInteractiveMap place={place} userLocation={userLocation} />
               ) : (
-                <div className="p-6 bg-gradient-to-br from-[#FFF7ED] to-[#FFEDD5] text-center">
-                  <p className="font-display text-sm font-bold text-[#1E1611]">
-                    Peta Interaktif Belum Aktif
-                  </p>
-                  <p className="text-xs text-[#574B43] mt-1 max-w-md mx-auto">
-                    Konfigurasikan environment variable <code className="font-mono">VITE_GOOGLE_MAPS_API_KEY</code> untuk menampilkan peta interaktif di halaman ini.
-                  </p>
-                  <a
-                    href={buildGoogleMapsSearchUrl(place)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-orange-300 text-orange-800 text-xs font-semibold hover:bg-orange-50"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    Buka di Google Maps
-                  </a>
-                </div>
+                <DetailMapUnavailable place={place} />
               )}
             </section>
 
@@ -661,7 +791,7 @@ export function PlaceDetailModal({
                 ) : menus.length === 0 ? (
                   <div className="bg-[#FFF7ED] border border-orange-200 rounded-xl p-4 space-y-3">
                     <p className="text-xs text-[#574B43] leading-relaxed">
-                      Daftar menu detail per item belum ditambahkan oleh pemilik kedai di CekDulu. Kamu tetap bisa melihat foto menu dan kisaran harga asli pengunjung melalui Google Maps.
+                      Daftar menu detail per item belum ditambahkan oleh pemilik kedai di CekDulu. Kamu tetap bisa melihat menu dan kisaran harga asli pengunjung melalui Google Maps.
                     </p>
                     <div className="flex flex-wrap items-center gap-2">
                       <a
@@ -804,12 +934,27 @@ export function PlaceDetailModal({
                       </div>
                     </div>
 
+                    <div>
+                      <label className="block text-[11px] text-[#6B5B51] mb-1">
+                        Perkiraan Sisa Kursi (Opsional)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={500}
+                        value={reportSeats}
+                        onChange={(e) => setReportSeats(e.target.value)}
+                        placeholder="Contoh: 10"
+                        className="w-full h-9 px-2.5 rounded-lg bg-white border border-[#EADFD3] text-xs text-[#1E1611] font-mono placeholder:text-[#8C7A6B]"
+                      />
+                    </div>
+
                     <textarea
                       rows={2}
                       maxLength={300}
                       value={note}
                       onChange={(e) => setNote(e.target.value)}
-                      placeholder="Contoh: Colokan di lantai 2 aman, kursi masih banyak yang kosong..."
+                      placeholder="Contoh: Colokan di lantai 2 aman, ada musholla bersih, kursi masih lumayan kosong..."
                       className="w-full p-2.5 rounded-lg bg-white border border-[#EADFD3] text-xs text-[#1E1611] placeholder:text-[#8C7A6B] focus:outline-none focus:border-orange-500"
                     />
 
@@ -864,7 +1009,11 @@ export function PlaceDetailModal({
                           </span>
                         </div>
                         <p className="text-[11px] text-orange-800 mt-0.5 tabular-nums">
-                          {rep.crowdLevel} · Kebersihan {rep.cleanlinessRating}/5 · Nyaman{' '}
+                          {rep.crowdLevel}
+                          {typeof rep.remainingSeats === 'number'
+                            ? ` · Sisa ${rep.remainingSeats} kursi`
+                            : ''}{' '}
+                          · Kebersihan {rep.cleanlinessRating}/5 · Nyaman{' '}
                           {rep.comfortRating}/5 · WiFi {rep.wifiQuality}
                         </p>
                         <p className="text-xs text-[#574B43] mt-1 leading-relaxed">{rep.note}</p>

@@ -42,6 +42,7 @@ export interface StudentReport {
   cleanlinessRating: number;
   comfortRating: number;
   wifiQuality: WifiQuality;
+  remainingSeats?: number;
   note: string;
   createdAtMs: number;
   createdAt?: unknown;
@@ -88,6 +89,8 @@ export interface PlaceRecord {
   isOpen: boolean;
   isOpenKnown?: boolean;
   crowdLevel: CrowdLevel;
+  totalSeats?: number;
+  remainingSeats?: number;
   cleanlinessRating: number;
   comfortRating: number;
   atmosphere: string;
@@ -95,6 +98,9 @@ export interface PlaceRecord {
   studyFriendly: boolean;
   hasOutlets: boolean;
   hasAc: boolean;
+  hasMusholla?: boolean;
+  hasParking?: boolean;
+  hasToilet?: boolean;
   servesOptions?: string[];
   isVerified: boolean;
   isFromGoogleMaps?: boolean;
@@ -130,4 +136,5 @@ export interface PlaceFilters {
   onlyWifi: boolean;
   onlyStudyFriendly: boolean;
   onlyOutlets: boolean;
+  onlyMusholla?: boolean;
 }

@@ -35,7 +35,9 @@ import {
   findCampusHubByLabel,
   type CampusHub,
 } from './lib/campusHubs';
+import { FALLBACK_CAMPUS_PLACES } from './data/campusPlaces';
 import { calculateDistanceKm } from './lib/maps';
+import { getPlaceConditionSummary } from './lib/placeConditions';
 import type {
   GpsCoordinates,
   PlaceFilters,
@@ -54,6 +56,7 @@ const INITIAL_FILTERS: PlaceFilters = {
   onlyWifi: false,
   onlyStudyFriendly: false,
   onlyOutlets: false,
+  onlyMusholla: false,
 };
 
 
@@ -295,22 +298,23 @@ function CekDuluApp() {
         lng: activeCampusHub.lng,
         cityHint: activeCampusHub.city,
         regionLabel: activeCampusHub.regionLabel,
-        radiusMeters: activeCampusHub.radiusMeters,
-        byDistance: false,
+        radiusMeters: 5000,
+        byDistance: true,
+        maxTotal: 25,
         cacheKey: `campus:${activeCampusHub.id}`,
       });
       return;
     }
 
     if (userLocation) {
-      const cityHint = userLocation.lat > -7.6 && userLocation.lng > 112.5 ? 'Surabaya' : 'Sekitar Anda';
       void fetchNearbyPlaces({
         lat: userLocation.lat,
         lng: userLocation.lng,
-        cityHint,
+        cityHint: 'Sekitar Lokasi',
         regionLabel: gpsRegionLabel,
-        radiusMeters: 3000,
+        radiusMeters: 5000,
         byDistance: true,
+        maxTotal: 25,
         cacheKey: `gps:${userLocation.lat.toFixed(3)},${userLocation.lng.toFixed(3)}`,
         forceRefresh: gpsFetchNonce > 0,
       });
@@ -378,6 +382,7 @@ function CekDuluApp() {
   const allPlaces = useMemo(() => {
     const mapById: Record<string, PlaceRecord> = {};
     const seenPlaceIds = new Set<string>();
+    const seenNames = new Set<string>();
 
     const applyGpsAndEnrichment = (p: PlaceRecord): PlaceRecord => {
       const enrichment = enrichmentsById[p.id];
@@ -395,15 +400,30 @@ function CekDuluApp() {
       const item = applyGpsAndEnrichment(live);
       mapById[item.id] = item;
       if (item.googlePlaceId) seenPlaceIds.add(item.googlePlaceId);
+      seenNames.add(item.name.trim().toLowerCase());
     }
 
     for (const gm of gmapsPlaces) {
       if (gm.googlePlaceId && seenPlaceIds.has(gm.googlePlaceId)) continue;
       mapById[gm.id] = applyGpsAndEnrichment(gm);
+      seenNames.add((gm.gmapsTitle || gm.name).trim().toLowerCase());
+    }
+
+    const hasActivePositionSearch = Boolean(
+      userLocation || activeCampusHub || filters.search.trim().length >= 2
+    );
+    const shouldIncludeFallback = !(hasActivePositionSearch && gmapsPlaces.length > 0);
+
+    // Include baseline Malang (25) & Surabaya (15) places only when no live location/search result is active
+    if (shouldIncludeFallback) {
+      for (const fallbackPlace of FALLBACK_CAMPUS_PLACES) {
+        if (seenNames.has(fallbackPlace.name.trim().toLowerCase())) continue;
+        mapById[fallbackPlace.id] = applyGpsAndEnrichment(fallbackPlace);
+      }
     }
 
     return Object.values(mapById);
-  }, [dbPlaces, gmapsPlaces, enrichmentsById, userLocation]);
+  }, [dbPlaces, gmapsPlaces, enrichmentsById, userLocation, activeCampusHub, filters.search]);
 
   // Nearest suggestions computed dynamically when GPS is active
   const nearestSuggestions = useMemo(() => {
@@ -441,10 +461,14 @@ function CekDuluApp() {
         return false;
       }
       if (filters.onlyOpen && (p.isOpenKnown === false || !p.isOpen)) return false;
-      if (filters.crowd !== 'Semua' && p.crowdLevel !== filters.crowd) return false;
+      if (filters.crowd !== 'Semua') {
+        const cond = getPlaceConditionSummary(p);
+        if (cond.currentCrowdLevel !== filters.crowd) return false;
+      }
       if (filters.onlyWifi && !p.hasWifi) return false;
       if (filters.onlyStudyFriendly && !p.studyFriendly) return false;
       if (filters.onlyOutlets && !p.hasOutlets) return false;
+      if (filters.onlyMusholla && p.hasMusholla !== true) return false;
       return true;
     });
 
@@ -458,8 +482,6 @@ function CekDuluApp() {
     return [...list].sort((a, b) => {
       const verifiedDiff = (b.isVerified ? 1 : 0) - (a.isVerified ? 1 : 0);
       if (verifiedDiff !== 0) return verifiedDiff;
-      const photoDiff = (b.gmapsPhotoUri ? 1 : 0) - (a.gmapsPhotoUri ? 1 : 0);
-      if (photoDiff !== 0) return photoDiff;
       return (b.gmapsRating || 0) - (a.gmapsRating || 0);
     });
   }, [allPlaces, filters, userLocation]);
@@ -494,14 +516,8 @@ function CekDuluApp() {
   }, [selectedPlace, enrichPlaceById]);
 
   useEffect(() => {
-    if (!detailPlace || !detailPlace.googlePlaceId) return;
-    if (
-      !detailPlace.isFromGoogleMaps ||
-      !detailPlace.gmapsPhotos ||
-      detailPlace.gmapsPhotos.length === 0
-    ) {
-      void enrichPlaceById(detailPlace);
-    }
+    if (!detailPlace || !detailPlace.googlePlaceId || detailPlace.isFromGoogleMaps) return;
+    void enrichPlaceById(detailPlace);
   }, [detailPlace, enrichPlaceById]);
 
   const comparedPlaces = useMemo(() => {
@@ -563,11 +579,16 @@ function CekDuluApp() {
       return;
     }
     setActiveCampusHub(hub);
+    setUserLocation({ lat: hub.lat, lng: hub.lng });
+    setGpsRegionLabel(hub.regionLabel);
+    setGpsError('');
+    setGpsLoading(false);
     setFilters((prev) => ({
       ...prev,
-      city: hub.city,
+      city: 'Semua',
       search: '',
     }));
+    setGpsFetchNonce((n) => n + 1);
   }
 
   return (
@@ -842,6 +863,9 @@ function CekDuluApp() {
                       userLocation={userLocation}
                       onSelectPlace={(p) => setSelectedPlaceId(p.id)}
                       onOpenDetail={(p) => setDetailPlaceId(p.id)}
+                      onPickLocation={(coords) =>
+                        applyGpsCoordinates(coords, 'Titik Pilihan di Peta')
+                      }
                     />
                   </div>
 

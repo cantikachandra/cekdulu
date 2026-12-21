@@ -1,5 +1,6 @@
-import { Bookmark, Check, MapPin, Scale, Star, Wifi, Zap } from 'lucide-react';
+import { Bookmark, Check, Clock, MapPin, Scale, Star, Users, Wifi, Zap } from 'lucide-react';
 import { formatRupiah } from '../lib/format';
+import { getPlaceConditionSummary } from '../lib/placeConditions';
 import type { PlaceRecord } from '../types/cekdulu';
 import { PlaceMedia } from './PlaceMedia';
 
@@ -29,6 +30,16 @@ export function PlaceCard({
   const displayTitle = place.gmapsTitle || place.name;
   const displayPhoto = place.gmapsPhotoUri || place.coverImage;
   const displayDistance = place.gpsDistanceKm ?? place.distanceKm;
+  const condition = getPlaceConditionSummary(place);
+  const crowdTone =
+    condition.currentCrowdLevel === 'Sepi'
+      ? 'text-emerald-700'
+      : condition.currentCrowdLevel === 'Ramai'
+      ? 'text-rose-700'
+      : 'text-amber-700';
+  const mushollaFacility = condition.facilities.find((f) => f.key === 'musholla');
+  const outletsFacility = condition.facilities.find((f) => f.key === 'outlets');
+  const wifiFacility = condition.facilities.find((f) => f.key === 'wifi');
 
   return (
     <article
@@ -147,45 +158,60 @@ export function PlaceCard({
               )}
             </div>
 
+            {/* Condition by operating hours & remaining seats */}
+            <div className="mt-2.5 rounded-xl bg-[#FFFBF5] border border-[#F0E5D8] px-3 py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
+              <span className="inline-flex items-center gap-1.5 min-w-0">
+                <Clock className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+                <span className={`font-semibold ${crowdTone}`}>
+                  {condition.currentCrowdLabel}
+                </span>
+                <span className="text-[#6B5B51] hidden sm:inline truncate">
+                  · {condition.currentCrowdNote}
+                </span>
+              </span>
+              <span className="inline-flex items-center gap-1 font-mono font-semibold text-[#1E1611] tabular-nums shrink-0">
+                <Users className="w-3.5 h-3.5 text-orange-600" />
+                {condition.seatLabel}
+              </span>
+            </div>
+
             {/* Clean inline facilities & menu/service tags */}
             <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#6B5B51]">
-              {place.hasWifi && (
-                <span className="inline-flex items-center gap-1">
-                  <Wifi className="w-3.5 h-3.5 text-orange-600" />
-                  WiFi
+              <span className="inline-flex items-center gap-1">
+                <Zap
+                  className={`w-3.5 h-3.5 ${
+                    outletsFacility?.status === 'available' ? 'text-orange-600' : 'text-[#A6978A]'
+                  }`}
+                />
+                <span className={outletsFacility?.status === 'available' ? 'text-[#1E1611] font-medium' : ''}>
+                  Stopkontak: {outletsFacility?.status === 'available' ? 'Ada' : outletsFacility?.status === 'unavailable' ? 'Terbatas' : 'Cek'}
                 </span>
-              )}
-              {place.hasOutlets && (
-                <span className="inline-flex items-center gap-1">
-                  <Zap className="w-3.5 h-3.5 text-orange-600" />
-                  Stopkontak
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className={mushollaFacility?.status === 'available' ? 'text-emerald-700 font-medium' : ''}>
+                Musholla: {mushollaFacility?.status === 'available' ? 'Ada' : mushollaFacility?.status === 'unavailable' ? 'Tidak ada' : 'Cek'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1">
+                <Wifi
+                  className={`w-3.5 h-3.5 ${
+                    wifiFacility?.status === 'available' ? 'text-orange-600' : 'text-[#A6978A]'
+                  }`}
+                />
+                <span>
+                  WiFi: {wifiFacility?.status === 'available' ? 'Ada' : wifiFacility?.status === 'unavailable' ? 'Tidak' : 'Cek'}
                 </span>
-              )}
-              {place.servesOptions && place.servesOptions.length > 0 ? (
-                <span className="text-[#574B43]">
-                  {place.servesOptions.slice(0, 4).join(' · ')}
-                </span>
-              ) : (
-                place.studyFriendly && <span>Nyaman Belajar</span>
-              )}
-              {!place.isFromGoogleMaps && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="tabular-nums">
-                    Kebersihan {place.cleanlinessRating.toFixed(1)}/5
-                  </span>
-                </>
-              )}
-              {place.gmapsPhotos && place.gmapsPhotos.length > 1 && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="tabular-nums">{place.gmapsPhotos.length} foto</span>
-                </>
-              )}
+              </span>
               {place.isVerified && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="text-emerald-700 font-medium">Terverifikasi Pemilik</span>
+                </>
+              )}
+              {!place.isVerified && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-[#8C7A6B]">{condition.sourceLabel}</span>
                 </>
               )}
             </div>

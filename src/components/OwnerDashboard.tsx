@@ -83,6 +83,11 @@ export function OwnerDashboard({ onPlacesChanged, onPreviewPlace }: OwnerDashboa
   const [studyFriendly, setStudyFriendly] = useState(true);
   const [hasOutlets, setHasOutlets] = useState(true);
   const [hasAc, setHasAc] = useState(true);
+  const [hasMusholla, setHasMusholla] = useState(false);
+  const [hasToilet, setHasToilet] = useState(true);
+  const [hasParking, setHasParking] = useState(true);
+  const [totalSeats, setTotalSeats] = useState(35);
+  const [remainingSeats, setRemainingSeats] = useState(18);
   const [savingPlace, setSavingPlace] = useState(false);
 
   // Add Menu Item Form State
@@ -96,6 +101,8 @@ export function OwnerDashboard({ onPlacesChanged, onPreviewPlace }: OwnerDashboa
   // Inline Edit Selected Place Info
   const [editHours, setEditHours] = useState('');
   const [editGooglePlaceId, setEditGooglePlaceId] = useState('');
+  const [editTotalSeats, setEditTotalSeats] = useState(35);
+  const [editRemainingSeats, setEditRemainingSeats] = useState(18);
 
   const fetchOwnerPlaces = useCallback(async () => {
     if (!user) return;
@@ -164,6 +171,8 @@ export function OwnerDashboard({ onPlacesChanged, onPreviewPlace }: OwnerDashboa
     if (activePlace) {
       setEditHours(activePlace.openHours);
       setEditGooglePlaceId(activePlace.googlePlaceId || '');
+      setEditTotalSeats(activePlace.totalSeats ?? 35);
+      setEditRemainingSeats(activePlace.remainingSeats ?? 18);
     }
   }, [activePlace]);
 
@@ -212,6 +221,8 @@ export function OwnerDashboard({ onPlacesChanged, onPreviewPlace }: OwnerDashboa
       openHours: openHours.trim().slice(0, 60) || '08.00 - 22.00 WIB',
       isOpen: true,
       crowdLevel,
+      totalSeats: Math.max(1, Math.min(500, Math.round(Number(totalSeats) || 35))),
+      remainingSeats: Math.max(0, Math.min(500, Math.round(Number(remainingSeats) || 0))),
       cleanlinessRating: 4.8,
       comfortRating: 4.8,
       atmosphere: atmosphere.trim().slice(0, 80) || 'Nyaman untuk mahasiswa',
@@ -219,6 +230,9 @@ export function OwnerDashboard({ onPlacesChanged, onPreviewPlace }: OwnerDashboa
       studyFriendly,
       hasOutlets,
       hasAc,
+      hasMusholla,
+      hasToilet,
+      hasParking,
       isVerified: true,
       description: description.trim().slice(0, 500),
       createdAt: serverTimestamp(),
@@ -255,12 +269,17 @@ export function OwnerDashboard({ onPlacesChanged, onPreviewPlace }: OwnerDashboa
         PlaceRecord,
         | 'isOpen'
         | 'crowdLevel'
+        | 'totalSeats'
+        | 'remainingSeats'
         | 'openHours'
         | 'googlePlaceId'
         | 'hasWifi'
         | 'studyFriendly'
         | 'hasOutlets'
         | 'hasAc'
+        | 'hasMusholla'
+        | 'hasToilet'
+        | 'hasParking'
       >
     >
   ) {
@@ -639,6 +658,32 @@ export function OwnerDashboard({ onPlacesChanged, onPreviewPlace }: OwnerDashboa
                 <option value="Ramai">Ramai</option>
               </select>
             </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#574B43] mb-1">
+                Total Kursi / Sisa Kursi
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  max={500}
+                  value={totalSeats}
+                  onChange={(e) => setTotalSeats(Number(e.target.value))}
+                  placeholder="Total"
+                  className="w-full h-10 px-2.5 rounded-xl bg-[#FFFBF5] border border-[#EADFD3] text-xs font-mono"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  max={500}
+                  value={remainingSeats}
+                  onChange={(e) => setRemainingSeats(Number(e.target.value))}
+                  placeholder="Sisa"
+                  className="w-full h-10 px-2.5 rounded-xl bg-[#FFFBF5] border border-[#EADFD3] text-xs font-mono"
+                />
+              </div>
+            </div>
           </div>
 
           <div>
@@ -691,6 +736,33 @@ export function OwnerDashboard({ onPlacesChanged, onPreviewPlace }: OwnerDashboa
                 className="accent-orange-600 w-4 h-4"
               />
               Ruangan Ber-AC
+            </label>
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={hasMusholla}
+                onChange={(e) => setHasMusholla(e.target.checked)}
+                className="accent-orange-600 w-4 h-4"
+              />
+              Ada Musholla
+            </label>
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={hasToilet}
+                onChange={(e) => setHasToilet(e.target.checked)}
+                className="accent-orange-600 w-4 h-4"
+              />
+              Ada Toilet
+            </label>
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={hasParking}
+                onChange={(e) => setHasParking(e.target.checked)}
+                className="accent-orange-600 w-4 h-4"
+              />
+              Area Parkir
             </label>
           </div>
 
@@ -865,9 +937,35 @@ export function OwnerDashboard({ onPlacesChanged, onPreviewPlace }: OwnerDashboa
                       className="w-full h-9 px-3 rounded-lg bg-white border border-[#EADFD3] text-xs font-mono"
                     />
                   </div>
+                  <div>
+                    <label className="block text-[11px] text-[#6B5B51] mb-1">
+                      Total Kapasitas Kursi
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={500}
+                      value={editTotalSeats}
+                      onChange={(e) => setEditTotalSeats(Number(e.target.value))}
+                      className="w-full h-9 px-3 rounded-lg bg-white border border-[#EADFD3] text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-[#6B5B51] mb-1">
+                      Sisa Kursi Tersedia Saat Ini
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={500}
+                      value={editRemainingSeats}
+                      onChange={(e) => setEditRemainingSeats(Number(e.target.value))}
+                      className="w-full h-9 px-3 rounded-lg bg-white border border-[#EADFD3] text-xs font-mono"
+                    />
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-3 text-xs text-[#1E1611]">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#1E1611]">
                     <button
                       type="button"
                       onClick={() =>
@@ -911,7 +1009,52 @@ export function OwnerDashboard({ onPlacesChanged, onPreviewPlace }: OwnerDashboa
                           : 'bg-white border-[#EADFD3] text-[#6B5B51]'
                       }`}
                     >
-                      Stopkontak: {activePlace.hasOutlets ? 'Banyak' : 'Terbatas'}
+                      Stopkontak: {activePlace.hasOutlets ? 'Ada' : 'Terbatas'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleUpdatePlaceStatus(activePlace, {
+                          hasMusholla: !(activePlace.hasMusholla === true),
+                        })
+                      }
+                      className={`px-2.5 py-1 rounded-lg border text-xs cursor-pointer ${
+                        activePlace.hasMusholla
+                          ? 'bg-emerald-50 border-emerald-300 text-emerald-800 font-medium'
+                          : 'bg-white border-[#EADFD3] text-[#6B5B51]'
+                      }`}
+                    >
+                      Musholla: {activePlace.hasMusholla ? 'Ada' : 'Tidak'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleUpdatePlaceStatus(activePlace, {
+                          hasToilet: !(activePlace.hasToilet === true),
+                        })
+                      }
+                      className={`px-2.5 py-1 rounded-lg border text-xs cursor-pointer ${
+                        activePlace.hasToilet
+                          ? 'bg-orange-50 border-orange-300 text-orange-800 font-medium'
+                          : 'bg-white border-[#EADFD3] text-[#6B5B51]'
+                      }`}
+                    >
+                      Toilet: {activePlace.hasToilet ? 'Ada' : 'Tidak'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleUpdatePlaceStatus(activePlace, {
+                          hasParking: !(activePlace.hasParking === true),
+                        })
+                      }
+                      className={`px-2.5 py-1 rounded-lg border text-xs cursor-pointer ${
+                        activePlace.hasParking
+                          ? 'bg-orange-50 border-orange-300 text-orange-800 font-medium'
+                          : 'bg-white border-[#EADFD3] text-[#6B5B51]'
+                      }`}
+                    >
+                      Parkir: {activePlace.hasParking ? 'Ada' : 'Terbatas'}
                     </button>
                   </div>
 
@@ -921,6 +1064,8 @@ export function OwnerDashboard({ onPlacesChanged, onPreviewPlace }: OwnerDashboa
                       void handleUpdatePlaceStatus(activePlace, {
                         openHours: editHours.trim().slice(0, 60) || activePlace.openHours,
                         googlePlaceId: editGooglePlaceId.trim().slice(0, 120),
+                        totalSeats: Math.max(1, Math.min(500, Math.round(Number(editTotalSeats) || 35))),
+                        remainingSeats: Math.max(0, Math.min(500, Math.round(Number(editRemainingSeats) || 0))),
                       })
                     }
                     className="px-3.5 py-1.5 rounded-lg bg-orange-600 text-white text-xs font-semibold hover:bg-orange-700 cursor-pointer"

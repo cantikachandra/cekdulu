@@ -60,8 +60,8 @@ export function GpsNearbyPanel({
           <div>
             <h2 className="font-display text-sm sm:text-base font-bold text-[#1E1611]">
               {userLocation
-                ? 'GPS Aktif · Saran Terdekat dari Posismu'
-                : 'Cari Saran Kafe & Tempat Makan Terdekat'}
+                ? 'Lokasi Aktif · Rekomendasi Terdekat'
+                : 'Cari Tempat Terdekat di Sekitarmu'}
             </h2>
             <p className="text-xs text-[#574B43] mt-0.5">
               {userLocation ? (
@@ -70,10 +70,10 @@ export function GpsNearbyPanel({
                   {typeof userLocation.accuracy === 'number'
                     ? ` (±${Math.round(userLocation.accuracy)} m)`
                     : ''}{' '}
-                  · Diurutkan paling dekat
+                  · Klik titik lain di peta untuk pindah posisi
                 </span>
               ) : (
-                'Aktifkan GPS untuk mendeteksi posisimu otomatis dan menampilkan kafe serta tempat makan terdekat dari Google Maps.'
+                'Aktifkan GPS atau klik titik mana pun di Google Maps untuk memuat kafe dan tempat makan terdekat. Rekomendasi otomatis berubah saat posisimu berpindah.'
               )}
             </p>
             {gpsError && (
@@ -148,7 +148,6 @@ export function GpsNearbyPanel({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {nearestSuggestions.map((place) => {
                 const title = place.gmapsTitle || place.name;
-                const photo = place.gmapsPhotoUri || place.coverImage;
                 const distance = place.gpsDistanceKm ?? place.distanceKm;
                 const isSelected = selectedPlaceId === place.id;
 
@@ -168,13 +167,8 @@ export function GpsNearbyPanel({
                         className="w-full text-left cursor-pointer focus:outline-none"
                       >
                         <PlaceMedia
-                          src={photo}
                           alt={title}
-                          title={title}
-                          category={place.category}
-                          svgTheme={place.svgTheme}
-                          attribution={place.gmapsPhotoUri ? place.gmapsPhotoAttribution : undefined}
-                          className="w-full h-28"
+                          className="w-full h-24"
                         />
                       </button>
 

@@ -1,6 +1,7 @@
 import { Navigation, Scale, Trash2 } from 'lucide-react';
 import { formatRupiah } from '../lib/format';
 import { buildDirectionsUrl } from '../lib/maps';
+import { getPlaceConditionSummary } from '../lib/placeConditions';
 import type { GpsCoordinates, PlaceRecord } from '../types/cekdulu';
 import { PlaceMedia } from './PlaceMedia';
 
@@ -60,6 +61,10 @@ export function CompareView({
           const title = p.gmapsTitle || p.name;
           const photo = p.gmapsPhotoUri || p.coverImage;
           const distance = p.gpsDistanceKm ?? p.distanceKm;
+          const condition = getPlaceConditionSummary(p);
+          const outlets = condition.facilities.find((f) => f.key === 'outlets');
+          const musholla = condition.facilities.find((f) => f.key === 'musholla');
+          const wifi = condition.facilities.find((f) => f.key === 'wifi');
           return (
             <div
               key={p.id}
@@ -140,29 +145,30 @@ export function CompareView({
                       </dd>
                     </div>
                     <div className="py-2 flex justify-between gap-2">
-                      <dt className="text-[#6B5B51]">Rating / Keramaian</dt>
+                      <dt className="text-[#6B5B51]">Kondisi & Sisa Kursi</dt>
                       <dd className="font-semibold text-orange-700 text-right tabular-nums">
-                        {p.isFromGoogleMaps
-                          ? p.gmapsRating
-                            ? `★ ${p.gmapsRating.toFixed(1)}${p.gmapsUserRatingCount ? ` (${p.gmapsUserRatingCount.toLocaleString('id-ID')})` : ''}`
-                            : 'Google Maps'
-                          : `${p.crowdLevel} (Terverifikasi)`}
+                        {condition.currentCrowdLabel} · {condition.seatLabel}
                       </dd>
                     </div>
                     <div className="py-2 flex justify-between gap-2">
-                      <dt className="text-[#6B5B51]">Kebersihan / Nyaman</dt>
-                      <dd className="font-mono font-medium tabular-nums">
-                        {p.cleanlinessRating.toFixed(1)} / {p.comfortRating.toFixed(1)}
+                      <dt className="text-[#6B5B51]">Rating / Sumber</dt>
+                      <dd className="font-medium text-[#1E1611] text-right tabular-nums">
+                        {p.gmapsRating
+                          ? `★ ${p.gmapsRating.toFixed(1)}${p.gmapsUserRatingCount ? ` (${p.gmapsUserRatingCount.toLocaleString('id-ID')})` : ''}`
+                          : condition.sourceLabel}
                       </dd>
                     </div>
                     <div className="py-2 flex justify-between gap-2">
-                      <dt className="text-[#6B5B51]">Layanan & Belajar</dt>
+                      <dt className="text-[#6B5B51]">Stopkontak / WiFi</dt>
                       <dd className="text-right font-medium text-[#1E1611]">
-                        {p.servesOptions && p.servesOptions.length > 0
-                          ? p.servesOptions.slice(0, 3).join(' · ')
-                          : `${p.hasWifi ? 'WiFi Ada' : 'Cek lokasi'} · ${
-                              p.studyFriendly ? 'Nyaman Belajar' : 'Makan Cepat'
-                            }`}
+                        {outlets?.status === 'available' ? 'Stopkontak Ada' : outlets?.status === 'unavailable' ? 'Terbatas' : 'Cek lokasi'} ·{' '}
+                        {wifi?.status === 'available' ? 'WiFi Ada' : wifi?.status === 'unavailable' ? 'Tanpa WiFi' : 'Cek lokasi'}
+                      </dd>
+                    </div>
+                    <div className="py-2 flex justify-between gap-2">
+                      <dt className="text-[#6B5B51]">Musholla</dt>
+                      <dd className="text-right font-medium text-[#1E1611]">
+                        {musholla?.status === 'available' ? 'Tersedia' : musholla?.status === 'unavailable' ? 'Tidak tersedia' : 'Cek di lokasi'}
                       </dd>
                     </div>
                   </dl>

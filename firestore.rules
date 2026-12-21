@@ -71,8 +71,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'ownerId', 'name', 'category', 'city', 'campusArea', 'address',
           'googlePlaceId', 'lat', 'lng', 'distanceKm', 'priceMin', 'priceMax', 'openHours', 'isOpen',
-          'crowdLevel', 'cleanlinessRating', 'comfortRating', 'atmosphere',
-          'hasWifi', 'studyFriendly', 'hasOutlets', 'hasAc', 'isVerified',
+          'crowdLevel', 'totalSeats', 'remainingSeats', 'cleanlinessRating', 'comfortRating', 'atmosphere',
+          'hasWifi', 'studyFriendly', 'hasOutlets', 'hasAc', 'hasMusholla', 'hasParking', 'hasToilet', 'isVerified',
           'coverImage', 'description', 'createdAt', 'updatedAt'
         ])
         && data.id == placeId
@@ -92,6 +92,8 @@ service cloud.firestore {
         && data.openHours is string && data.openHours.size() >= 3 && data.openHours.size() <= 60
         && data.isOpen is bool
         && data.crowdLevel in ['Sepi', 'Sedang', 'Ramai']
+        && (!('totalSeats' in data) || (isNum(data.totalSeats) && data.totalSeats >= 1 && data.totalSeats <= 500))
+        && (!('remainingSeats' in data) || (isNum(data.remainingSeats) && data.remainingSeats >= 0 && data.remainingSeats <= 500))
         && isNum(data.cleanlinessRating) && data.cleanlinessRating >= 1 && data.cleanlinessRating <= 5
         && isNum(data.comfortRating) && data.comfortRating >= 1 && data.comfortRating <= 5
         && data.atmosphere is string && data.atmosphere.size() >= 2 && data.atmosphere.size() <= 80
@@ -99,6 +101,9 @@ service cloud.firestore {
         && data.studyFriendly is bool
         && data.hasOutlets is bool
         && data.hasAc is bool
+        && (!('hasMusholla' in data) || data.hasMusholla is bool)
+        && (!('hasParking' in data) || data.hasParking is bool)
+        && (!('hasToilet' in data) || data.hasToilet is bool)
         && data.isVerified is bool
         && (!('coverImage' in data) || (data.coverImage is string && data.coverImage.size() <= 300))
         && (!('description' in data) || (data.description is string && data.description.size() <= 500))
@@ -135,7 +140,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'placeId', 'authorId', 'authorName', 'crowdLevel',
-          'cleanlinessRating', 'comfortRating', 'wifiQuality', 'note', 'createdAt'
+          'cleanlinessRating', 'comfortRating', 'wifiQuality', 'remainingSeats', 'note', 'createdAt'
         ])
         && isValidId(data.placeId)
         && isValidId(data.authorId)
@@ -144,6 +149,7 @@ service cloud.firestore {
         && isNum(data.cleanlinessRating) && data.cleanlinessRating >= 1 && data.cleanlinessRating <= 5
         && isNum(data.comfortRating) && data.comfortRating >= 1 && data.comfortRating <= 5
         && data.wifiQuality in ['Cepat', 'Cukup', 'Lambat', 'Tidak Ada']
+        && (!('remainingSeats' in data) || (isNum(data.remainingSeats) && data.remainingSeats >= 0 && data.remainingSeats <= 500))
         && data.note is string && data.note.size() >= 3 && data.note.size() <= 300
         && data.createdAt is timestamp;
     }
@@ -197,8 +203,8 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'name', 'category', 'city', 'campusArea', 'address', 'googlePlaceId',
           'lat', 'lng', 'distanceKm', 'priceMin', 'priceMax', 'openHours', 'isOpen',
-          'crowdLevel', 'cleanlinessRating', 'comfortRating', 'atmosphere',
-          'hasWifi', 'studyFriendly', 'hasOutlets', 'hasAc', 'isVerified',
+          'crowdLevel', 'totalSeats', 'remainingSeats', 'cleanlinessRating', 'comfortRating', 'atmosphere',
+          'hasWifi', 'studyFriendly', 'hasOutlets', 'hasAc', 'hasMusholla', 'hasParking', 'hasToilet', 'isVerified',
           'coverImage', 'description', 'updatedAt'
         ]);
       allow delete: if isValidId(placeId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());

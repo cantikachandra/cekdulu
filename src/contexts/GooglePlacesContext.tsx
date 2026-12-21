@@ -54,6 +54,7 @@ interface GooglePlacesContextValue {
     regionLabel: string;
     radiusMeters?: number;
     byDistance?: boolean;
+    maxTotal?: number;
     cacheKey: string;
     forceRefresh?: boolean;
   }) => Promise<void>;
@@ -86,7 +87,8 @@ const DEFAULT_VALUE: GooglePlacesContextValue = {
   gmapsPlaces: [],
   enrichmentsById: {},
   nearbyLoading: false,
-  nearbyError: '',
+  nearbyError:
+    'Kunci Google Maps API belum tersedia di environment ini.',
   activeRegionLabel: '',
   fetchNearbyPlaces: async () => {},
   fetchMultiCampusPlaces: async () => {},
@@ -98,16 +100,19 @@ const DEFAULT_VALUE: GooglePlacesContextValue = {
 
 const GooglePlacesContext = createContext<GooglePlacesContextValue>(DEFAULT_VALUE);
 
-const CORE_PLACE_FIELDS = [
+const MINIMAL_PLACE_FIELDS = [
   'id',
   'displayName',
   'location',
   'formattedAddress',
-  'shortFormattedAddress',
   'googleMapsURI',
-  'photos',
   'rating',
   'userRatingCount',
+];
+
+const CORE_PLACE_FIELDS = [
+  ...MINIMAL_PLACE_FIELDS,
+  'shortFormattedAddress',
   'regularOpeningHours',
   'priceLevel',
   'primaryType',
@@ -129,17 +134,15 @@ const EXTENDED_PLACE_FIELDS = [
   'isGoodForGroups',
 ];
 
-function isInvalidFieldError(err: unknown): boolean {
+function isAuthError(err: unknown): boolean {
   const msg = String(err || '').toLowerCase();
-  if (msg.includes('api key') || msg.includes('key') || msg.includes('auth') || msg.includes('referer')) {
-    return false;
-  }
   return (
-    msg.includes('unknown field') ||
-    msg.includes('unsupported field') ||
-    msg.includes('invalid field') ||
-    msg.includes('invalid property') ||
-    (msg.includes('field') && msg.includes('invalid'))
+    msg.includes('api key') ||
+    msg.includes('request_denied') ||
+    msg.includes('referer') ||
+    msg.includes('permission_denied') ||
+    msg.includes('unauthenticated') ||
+    msg.includes('403')
   );
 }
 
@@ -151,6 +154,30 @@ function isQuotaError(err: unknown): boolean {
     msg.includes('QUOTA') ||
     msg.includes('429')
   );
+}
+
+function describePlacesError(err: unknown, fallback: string): string {
+  if (isQuotaError(err)) {
+    return 'Kuota Google Maps sementara penuh. Tunggu sebentar lalu klik Muat Ulang.';
+  }
+  if (isAuthError(err)) {
+    return 'Akses Google Maps API ditolak pada domain ini. Pastikan Maps JavaScript API & Places API (New) aktif dan domain sudah diizinkan di HTTP Referrer API key.';
+  }
+  return fallback;
+}
+
+async function mapInBatches<T, R>(
+  items: T[],
+  batchSize: number,
+  worker: (item: T) => Promise<R>
+): Promise<PromiseSettledResult<R>[]> {
+  const results: PromiseSettledResult<R>[] = [];
+  for (let i = 0; i < items.length; i += batchSize) {
+    const slice = items.slice(i, i + batchSize);
+    const settled = await Promise.allSettled(slice.map(worker));
+    results.push(...settled);
+  }
+  return results;
 }
 
 function withTimeout<T>(promise: Promise<T>, ms = 9000): Promise<T> {
@@ -205,16 +232,6 @@ function inferCategory(primaryType: string | null | undefined): PlaceCategory {
   return 'Warung Makan';
 }
 
-interface GoogleAuthorAttributionLike {
-  displayName?: string | null;
-  uri?: string | null;
-}
-
-interface GooglePlacePhotoLike {
-  getURI: (options?: { maxWidth?: number; maxHeight?: number }) => string;
-  authorAttributions?: GoogleAuthorAttributionLike[];
-}
-
 interface GoogleMoneyLike {
   currencyCode?: string | null;
   units?: number | string | null;
@@ -234,7 +251,6 @@ interface GooglePlaceLike {
   shortFormattedAddress?: string | null;
   googleMapsURI?: string | null;
   websiteURI?: string | null;
-  photos?: GooglePlacePhotoLike[];
   rating?: number | null;
   userRatingCount?: number | null;
   regularOpeningHours?: { weekdayDescriptions?: string[] } | null;
@@ -335,28 +351,6 @@ function mapPriceInfo(
   }
 }
 
-function extractPhotos(photos?: GooglePlacePhotoLike[], maxCount = 6): PlacePhotoItem[] {
-  if (!photos || photos.length === 0) return [];
-  const list: PlacePhotoItem[] = [];
-  for (const photo of photos.slice(0, maxCount)) {
-    try {
-      const uri = photo.getURI({ maxWidth: 640 });
-      if (!uri) continue;
-      const attr = photo.authorAttributions?.[0];
-      const attribution: PlacePhotoAttribution | undefined = attr?.displayName
-        ? {
-            displayName: attr.displayName,
-            uri: attr.uri || undefined,
-          }
-        : undefined;
-      list.push({ uri, attribution });
-    } catch {
-      // Skip individual photo URI errors safely
-    }
-  }
-  return list;
-}
-
 function extractServesOptions(place: GooglePlaceLike): string[] {
   const options: string[] = [];
   if (place.servesCoffee) options.push('Kopi');
@@ -409,18 +403,16 @@ async function mapGooglePlaceToRecord(
   let isOpenKnown = false;
   if (typeof place.isOpen === 'function') {
     try {
-      const openNow = await place.isOpen();
+      const openNow = await withTimeout(place.isOpen(), 1500);
       if (typeof openNow === 'boolean') {
         isOpen = openNow;
         isOpenKnown = true;
       }
     } catch {
-      // Fallback safely when opening hours cannot be evaluated
+      // Fallback safely when opening hours cannot be evaluated quickly
     }
   }
 
-  const gmapsPhotos = extractPhotos(place.photos, 6);
-  const firstPhoto = gmapsPhotos[0];
   const hours = extractHours(place.regularOpeningHours?.weekdayDescriptions);
   const servesOptions = extractServesOptions(place);
 
@@ -479,9 +471,6 @@ async function mapGooglePlaceToRecord(
     servesOptions: servesOptions.length > 0 ? servesOptions : undefined,
     isVerified: false,
     isFromGoogleMaps: true,
-    gmapsPhotoUri: firstPhoto?.uri,
-    gmapsPhotoAttribution: firstPhoto?.attribution,
-    gmapsPhotos: gmapsPhotos.length > 0 ? gmapsPhotos : undefined,
     gmapsRating: typeof place.rating === 'number' ? place.rating : undefined,
     gmapsUserRatingCount:
       typeof place.userRatingCount === 'number' ? place.userRatingCount : undefined,
@@ -501,8 +490,8 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
   const [nearbyError, setNearbyError] = useState('');
   const [enrichmentsById, setEnrichmentsById] = useState<Record<string, GoogleMapsEnrichment>>({});
 
-  // Cache whether extended fields are supported by the loaded Maps JS SDK version
-  const extendedFieldsSupportedRef = useRef<boolean>(true);
+  // Cache field tier supported by the loaded Maps JS SDK & API key: 2 = extended, 1 = core, 0 = minimal
+  const fieldTierRef = useRef<0 | 1 | 2>(2);
 
   useEffect(() => {
     if (apiStatus === APILoadingStatus.FAILED || apiStatus === APILoadingStatus.AUTH_FAILURE) {
@@ -524,11 +513,13 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
       lng: number,
       radiusMeters: number,
       maxResultCount: number,
-      byDistance: boolean
+      byDistance: boolean,
+      includedPrimaryTypes: string[] = ['cafe', 'coffee_shop', 'restaurant', 'bakery']
     ): Promise<GooglePlaceLike[]> => {
       if (!placesLib) return [];
       const { Place, SearchNearbyRankPreference } = placesLib;
       const clampedRadius = Math.min(Math.max(radiusMeters, 300), 50000);
+      const clampedMax = Math.min(Math.max(maxResultCount, 1), 20);
       const execute = async (fields: string[]) => {
         const res = (await withTimeout(
           Place.searchNearby({
@@ -537,8 +528,8 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
               center: { lat, lng },
               radius: clampedRadius,
             },
-            includedPrimaryTypes: ['cafe', 'coffee_shop', 'restaurant', 'bakery'],
-            maxResultCount,
+            includedPrimaryTypes,
+            maxResultCount: clampedMax,
             rankPreference: byDistance
               ? SearchNearbyRankPreference.DISTANCE
               : SearchNearbyRankPreference.POPULARITY,
@@ -551,18 +542,23 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
         return res.places || [];
       };
 
-      if (extendedFieldsSupportedRef.current) {
+      if (fieldTierRef.current >= 2) {
         try {
           return await execute(EXTENDED_PLACE_FIELDS);
         } catch (err) {
-          if (isInvalidFieldError(err) && !isQuotaError(err)) {
-            extendedFieldsSupportedRef.current = false;
-            return await execute(CORE_PLACE_FIELDS);
-          }
-          throw err;
+          if (isQuotaError(err) || isAuthError(err)) throw err;
+          fieldTierRef.current = 1;
         }
       }
-      return await execute(CORE_PLACE_FIELDS);
+      if (fieldTierRef.current >= 1) {
+        try {
+          return await execute(CORE_PLACE_FIELDS);
+        } catch (err) {
+          if (isQuotaError(err) || isAuthError(err)) throw err;
+          fieldTierRef.current = 0;
+        }
+      }
+      return await execute(MINIMAL_PLACE_FIELDS);
     },
     [placesLib]
   );
@@ -573,8 +569,9 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
       lng,
       cityHint,
       regionLabel,
-      radiusMeters = 2500,
-      byDistance = false,
+      radiusMeters = 5000,
+      byDistance = true,
+      maxTotal = 25,
       cacheKey,
       forceRefresh = false,
     }: {
@@ -584,6 +581,7 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
       regionLabel: string;
       radiusMeters?: number;
       byDistance?: boolean;
+      maxTotal?: number;
       cacheKey: string;
       forceRefresh?: boolean;
     }) => {
@@ -598,6 +596,7 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
           regionLabel,
           radiusMeters,
           byDistance,
+          maxTotal,
           cacheKey,
           forceRefresh: true,
         });
@@ -613,20 +612,75 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
       setNearbyError('');
 
       try {
-        const rawPlaces = await runSearchNearbyWithFallback(
-          lat,
-          lng,
-          radiusMeters,
-          12,
-          byDistance
+        // Google Places searchNearby caps maxResultCount at 20 per call.
+        // Run 2 complementary queries (cafes/coffee/bakery + restaurants) to gather up to 25 nearest real places.
+        const effectiveRadius = Math.max(radiusMeters, 5000);
+        const queryConfigs: Array<{ types: string[]; limit: number }> =
+          maxTotal > 20 || byDistance
+            ? [
+                { types: ['cafe', 'coffee_shop', 'bakery'], limit: 15 },
+                { types: ['restaurant'], limit: 15 },
+              ]
+            : [{ types: ['cafe', 'coffee_shop', 'restaurant', 'bakery'], limit: Math.min(maxTotal, 20) }];
+
+        const settled = await Promise.allSettled(
+          queryConfigs.map((cfg) =>
+            runSearchNearbyWithFallback(
+              lat,
+              lng,
+              effectiveRadius,
+              cfg.limit,
+              byDistance,
+              cfg.types
+            )
+          )
         );
 
+        const rawMerged: GooglePlaceLike[] = [];
+        const seenRaw = new Set<string>();
+        let anySuccess = false;
+        let sawQuota = false;
+        let firstError: unknown = null;
+
+        for (const result of settled) {
+          if (result.status === 'fulfilled') {
+            anySuccess = true;
+            for (const p of result.value) {
+              if (!seenRaw.has(p.id)) {
+                seenRaw.add(p.id);
+                rawMerged.push(p);
+              }
+            }
+          } else {
+            if (!firstError) firstError = result.reason;
+            if (isQuotaError(result.reason)) {
+              sawQuota = true;
+            }
+          }
+        }
+
+        if (sawQuota) {
+          window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+        }
+
+        if (!anySuccess) {
+          throw firstError || new Error('GOOGLE_PLACES_EMPTY_ERROR');
+        }
+
         const mapped = await Promise.all(
-          rawPlaces.map((p) =>
+          rawMerged.map((p) =>
             mapGooglePlaceToRecord(p, { lat, lng }, cityHint, regionLabel)
           )
         );
-        const valid = mapped.filter((item): item is PlaceRecord => item !== null);
+        const valid = mapped
+          .filter((item): item is PlaceRecord => item !== null)
+          .sort((a, b) =>
+            byDistance
+              ? a.distanceKm - b.distanceKm
+              : (b.gmapsRating || 0) - (a.gmapsRating || 0)
+          )
+          .slice(0, maxTotal);
+
         setPlacesByRegion((prev) => ({ ...prev, [cacheKey]: valid }));
       } catch (err) {
         attemptedRegionKeysRef.current.delete(cacheKey);
@@ -634,7 +688,10 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
           window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
         }
         setNearbyError(
-          'Tidak dapat memuat daftar tempat terbaru dari Google Maps saat ini.'
+          describePlacesError(
+            err,
+            'Tidak dapat memuat daftar tempat terbaru dari Google Maps saat ini.'
+          )
         );
       } finally {
         setNearbyLoading(false);
@@ -683,33 +740,32 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
       setNearbyError('');
 
       try {
-        const settled = await Promise.allSettled(
-          hubs.map(async (hub) => {
-            const rawPlaces = await runSearchNearbyWithFallback(
-              hub.lat,
-              hub.lng,
-              hub.radiusMeters,
-              maxPerHub,
-              false
-            );
-            const mapped = await Promise.all(
-              rawPlaces.map((p) =>
-                mapGooglePlaceToRecord(
-                  p,
-                  { lat: hub.lat, lng: hub.lng },
-                  hub.city,
-                  hub.regionLabel
-                )
+        const settled = await mapInBatches(hubs, 3, async (hub) => {
+          const rawPlaces = await runSearchNearbyWithFallback(
+            hub.lat,
+            hub.lng,
+            hub.radiusMeters,
+            maxPerHub,
+            false
+          );
+          const mapped = await Promise.all(
+            rawPlaces.map((p) =>
+              mapGooglePlaceToRecord(
+                p,
+                { lat: hub.lat, lng: hub.lng },
+                hub.city,
+                hub.regionLabel
               )
-            );
-            return mapped.filter((item): item is PlaceRecord => item !== null);
-          })
-        );
+            )
+          );
+          return mapped.filter((item): item is PlaceRecord => item !== null);
+        });
 
         const merged: PlaceRecord[] = [];
         const seen = new Set<string>();
         let anySuccess = false;
         let sawQuota = false;
+        let firstError: unknown = null;
 
         for (const result of settled) {
           if (result.status === 'fulfilled') {
@@ -721,8 +777,11 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
                 merged.push(item);
               }
             }
-          } else if (isQuotaError(result.reason)) {
-            sawQuota = true;
+          } else {
+            if (!firstError) firstError = result.reason;
+            if (isQuotaError(result.reason)) {
+              sawQuota = true;
+            }
           }
         }
 
@@ -739,7 +798,10 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
         } else {
           attemptedRegionKeysRef.current.delete(cacheKey);
           setNearbyError(
-            'Tidak dapat memuat daftar tempat terbaru dari Google Maps saat ini.'
+            describePlacesError(
+              firstError,
+              'Tidak dapat memuat daftar tempat terbaru dari Google Maps saat ini.'
+            )
           );
         }
       } catch (err) {
@@ -748,7 +810,10 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
           window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
         }
         setNearbyError(
-          'Tidak dapat memuat daftar tempat terbaru dari Google Maps saat ini.'
+          describePlacesError(
+            err,
+            'Tidak dapat memuat daftar tempat terbaru dari Google Maps saat ini.'
+          )
         );
       } finally {
         setNearbyLoading(false);
@@ -796,33 +861,36 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
       setNearbyError('');
 
       const fetchGroup = async (hubs: CampusHub[], targetCity: string, limitCount: number) => {
-        const settled = await Promise.allSettled(
-          hubs.map(async (hub) => {
-            const rawPlaces = await runSearchNearbyWithFallback(
-              hub.lat,
-              hub.lng,
-              hub.radiusMeters,
-              10,
-              false
-            );
-            const mapped = await Promise.all(
-              rawPlaces.map((p) =>
-                mapGooglePlaceToRecord(
-                  p,
-                  { lat: hub.lat, lng: hub.lng },
-                  hub.city,
-                  hub.regionLabel
-                )
+        // Use just 1 wide central query per city to stay comfortably within free/demo key quotas
+        const primary = hubs[0];
+        if (!primary) return { items: [], ok: false, quota: false, firstError: null };
+        const wideRadius = targetCity === 'Surabaya' ? 6000 : 5000;
+        const settled = await mapInBatches([primary], 1, async (hub) => {
+          const rawPlaces = await runSearchNearbyWithFallback(
+            hub.lat,
+            hub.lng,
+            wideRadius,
+            Math.min(Math.max(limitCount, 12), 20),
+            false
+          );
+          const mapped = await Promise.all(
+            rawPlaces.map((p) =>
+              mapGooglePlaceToRecord(
+                p,
+                { lat: hub.lat, lng: hub.lng },
+                hub.city,
+                hub.regionLabel
               )
-            );
-            return mapped.filter((item): item is PlaceRecord => item !== null);
-          })
-        );
+            )
+          );
+          return mapped.filter((item): item is PlaceRecord => item !== null);
+        });
 
         const list: PlaceRecord[] = [];
         const seen = new Set<string>();
         let ok = false;
         let quota = false;
+        let firstError: unknown = null;
         for (const r of settled) {
           if (r.status === 'fulfilled') {
             ok = true;
@@ -836,28 +904,27 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
                 });
               }
             }
-          } else if (isQuotaError(r.reason)) {
-            quota = true;
+          } else {
+            if (!firstError) firstError = r.reason;
+            if (isQuotaError(r.reason)) {
+              quota = true;
+            }
           }
         }
-        // Prefer places that already have Google Maps photos & ratings
-        const sorted = list.sort((a, b) => {
-          const photoDiff = (b.gmapsPhotoUri ? 1 : 0) - (a.gmapsPhotoUri ? 1 : 0);
-          if (photoDiff !== 0) return photoDiff;
-          return (b.gmapsRating || 0) - (a.gmapsRating || 0);
-        });
+        // Rank by Google Maps rating
+        const sorted = list.sort((a, b) => (b.gmapsRating || 0) - (a.gmapsRating || 0));
         return {
           items: sorted.slice(0, limitCount),
           ok,
           quota,
+          firstError,
         };
       };
 
       try {
-        const [malangRes, surabayaRes] = await Promise.all([
-          fetchGroup(malangHubs, 'Malang', malangTarget),
-          fetchGroup(surabayaHubs, 'Surabaya', surabayaTarget),
-        ]);
+        // Fetch Malang then Surabaya sequentially in small batches to avoid bursting rate limits
+        const malangRes = await fetchGroup(malangHubs, 'Malang', malangTarget);
+        const surabayaRes = await fetchGroup(surabayaHubs, 'Surabaya', surabayaTarget);
 
         if (malangRes.quota || surabayaRes.quota) {
           window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
@@ -876,7 +943,10 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
           attemptedRegionKeysRef.current.delete('city:Malang:multi');
           attemptedRegionKeysRef.current.delete('city:Surabaya:multi');
           setNearbyError(
-            'Tidak dapat memuat daftar tempat terbaru dari Google Maps saat ini.'
+            describePlacesError(
+              malangRes.firstError || surabayaRes.firstError,
+              'Tidak dapat memuat daftar tempat terbaru dari Google Maps saat ini.'
+            )
           );
         }
       } catch (err) {
@@ -887,7 +957,10 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
           window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
         }
         setNearbyError(
-          'Tidak dapat memuat daftar tempat terbaru dari Google Maps saat ini.'
+          describePlacesError(
+            err,
+            'Tidak dapat memuat daftar tempat terbaru dari Google Maps saat ini.'
+          )
         );
       } finally {
         setNearbyLoading(false);
@@ -896,13 +969,10 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
     [placesLib, runSearchNearbyWithFallback]
   );
 
-  // Sync a directory/owner place OR a Google Maps place with missing photos using Place.fetchFields
+  // Sync a directory/owner place with Google Maps metadata (no photo requests)
   const enrichPlaceById = useCallback(
     async (place: PlaceRecord) => {
-      if (!placesLib || !place.googlePlaceId) return;
-      const needsGooglePhotoRefresh =
-        place.isFromGoogleMaps && (!place.gmapsPhotos || place.gmapsPhotos.length === 0);
-      if (place.isFromGoogleMaps && !needsGooglePhotoRefresh) return;
+      if (!placesLib || !place.googlePlaceId || place.isFromGoogleMaps) return;
       if (attemptedEnrichIdsRef.current.has(place.id)) return;
       attemptedEnrichIdsRef.current.add(place.id);
 
@@ -913,11 +983,10 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
           await gPlace.fetchFields({ fields });
         };
 
-        if (extendedFieldsSupportedRef.current) {
+        if (fieldTierRef.current >= 2) {
           try {
             await runFetch([
               'displayName',
-              'photos',
               'googleMapsURI',
               'websiteURI',
               'rating',
@@ -936,36 +1005,37 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
               'isGoodForGroups',
             ]);
           } catch (err) {
-            if (isInvalidFieldError(err) && !isQuotaError(err)) {
-              extendedFieldsSupportedRef.current = false;
-              await runFetch([
-                'displayName',
-                'photos',
-                'googleMapsURI',
-                'rating',
-                'userRatingCount',
-                'regularOpeningHours',
-                'priceLevel',
-              ]);
-            } else {
-              throw err;
-            }
+            if (isQuotaError(err) || isAuthError(err)) throw err;
+            fieldTierRef.current = 1;
+            await runFetch([
+              'displayName',
+              'googleMapsURI',
+              'rating',
+              'userRatingCount',
+              'regularOpeningHours',
+              'priceLevel',
+            ]);
+          }
+        } else if (fieldTierRef.current >= 1) {
+          try {
+            await runFetch([
+              'displayName',
+              'googleMapsURI',
+              'rating',
+              'userRatingCount',
+              'regularOpeningHours',
+              'priceLevel',
+            ]);
+          } catch (err) {
+            if (isQuotaError(err) || isAuthError(err)) throw err;
+            fieldTierRef.current = 0;
+            await runFetch(['displayName', 'googleMapsURI', 'rating', 'userRatingCount']);
           }
         } else {
-          await runFetch([
-            'displayName',
-            'photos',
-            'googleMapsURI',
-            'rating',
-            'userRatingCount',
-            'regularOpeningHours',
-            'priceLevel',
-          ]);
+          await runFetch(['displayName', 'googleMapsURI', 'rating', 'userRatingCount']);
         }
 
         const typed = gPlace as unknown as GooglePlaceLike;
-        const gmapsPhotos = extractPhotos(typed.photos, 6);
-        const firstPhoto = gmapsPhotos[0];
         const hours = extractHours(typed.regularOpeningHours?.weekdayDescriptions);
         const price = mapPriceInfo(typed.priceRange, typed.priceLevel);
         const servesOptions = extractServesOptions(typed);
@@ -974,11 +1044,6 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
           googlePlaceId: place.googlePlaceId,
         };
         if (typed.displayName) nextEnrichment.gmapsTitle = typed.displayName;
-        if (firstPhoto?.uri) nextEnrichment.gmapsPhotoUri = firstPhoto.uri;
-        if (firstPhoto?.attribution) {
-          nextEnrichment.gmapsPhotoAttribution = firstPhoto.attribution;
-        }
-        if (gmapsPhotos.length > 0) nextEnrichment.gmapsPhotos = gmapsPhotos;
         if (typed.googleMapsURI) nextEnrichment.googleMapsUri = typed.googleMapsURI;
         if (typed.websiteURI) nextEnrichment.websiteUri = typed.websiteURI;
         if (typeof typed.rating === 'number') nextEnrichment.gmapsRating = typed.rating;
@@ -1054,20 +1119,25 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
           return res.places || [];
         };
 
-        let rawPlaces: GooglePlaceLike[];
-        if (extendedFieldsSupportedRef.current) {
+        let rawPlaces: GooglePlaceLike[] = [];
+        if (fieldTierRef.current >= 2) {
           try {
             rawPlaces = await execute(EXTENDED_PLACE_FIELDS);
           } catch (err) {
-            if (isInvalidFieldError(err) && !isQuotaError(err)) {
-              extendedFieldsSupportedRef.current = false;
-              rawPlaces = await execute(CORE_PLACE_FIELDS);
-            } else {
-              throw err;
-            }
+            if (isQuotaError(err) || isAuthError(err)) throw err;
+            fieldTierRef.current = 1;
           }
-        } else {
-          rawPlaces = await execute(CORE_PLACE_FIELDS);
+        }
+        if (rawPlaces.length === 0 && fieldTierRef.current === 1) {
+          try {
+            rawPlaces = await execute(CORE_PLACE_FIELDS);
+          } catch (err) {
+            if (isQuotaError(err) || isAuthError(err)) throw err;
+            fieldTierRef.current = 0;
+          }
+        }
+        if (rawPlaces.length === 0 && fieldTierRef.current === 0) {
+          rawPlaces = await execute(MINIMAL_PLACE_FIELDS);
         }
 
         const mapped = await Promise.all(
@@ -1083,7 +1153,10 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
           window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
         }
         setNearbyError(
-          'Tidak dapat mencari tempat di Google Maps saat ini.'
+          describePlacesError(
+            err,
+            'Tidak dapat mencari tempat di Google Maps saat ini.'
+          )
         );
       } finally {
         setNearbyLoading(false);

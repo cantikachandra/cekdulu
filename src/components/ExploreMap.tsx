@@ -9,8 +9,9 @@ import {
   useApiLoadingStatus,
   useMap,
 } from '@vis.gl/react-google-maps';
-import { ExternalLink, MapPin, Navigation, Star } from 'lucide-react';
+import { ExternalLink, MapPin, Navigation, Star, UtensilsCrossed } from 'lucide-react';
 import { formatRupiah } from '../lib/format';
+import { getPlaceConditionSummary } from '../lib/placeConditions';
 import {
   buildDirectionsUrl,
   buildGoogleMapsSearchUrl,
@@ -25,6 +26,7 @@ interface ExploreMapProps {
   userLocation?: GpsCoordinates | null;
   onSelectPlace: (place: PlaceRecord) => void;
   onOpenDetail: (place: PlaceRecord) => void;
+  onPickLocation?: (coords: { lat: number; lng: number }) => void;
 }
 
 const CITY_CENTERS: Record<'Semua' | CityName, { lat: number; lng: number; zoom: number }> = {
@@ -51,7 +53,7 @@ function MapCameraSync({
       map.setZoom(15);
     } else if (userLocation) {
       map.panTo({ lat: userLocation.lat, lng: userLocation.lng });
-      map.setZoom(15);
+      map.setZoom(14);
     } else {
       const target = CITY_CENTERS[cityFilter];
       map.panTo({ lat: target.lat, lng: target.lng });
@@ -60,6 +62,39 @@ function MapCameraSync({
   }, [map, selectedPlace, cityFilter, userLocation?.lat, userLocation?.lng]);
 
   return null;
+}
+
+function MapUnavailablePlaceholder({
+  focusTarget,
+  message,
+}: {
+  focusTarget: PlaceRecord | null;
+  message: string;
+}) {
+  return (
+    <div className="w-full h-[360px] lg:h-[580px] bg-gradient-to-br from-[#FFF7ED] to-[#FFFBF5] flex flex-col items-center justify-center p-6 text-center">
+      <div className="w-14 h-14 rounded-2xl bg-white border border-orange-200 shadow-xs flex items-center justify-center text-orange-600 mb-4">
+        <MapPin className="w-7 h-7" />
+      </div>
+      <h3 className="font-display text-base font-bold text-[#1E1611]">
+        Google Maps Belum Tersedia
+      </h3>
+      <p className="text-xs sm:text-sm text-[#574B43] mt-1.5 max-w-sm leading-relaxed">
+        {message}
+      </p>
+      {focusTarget && (
+        <a
+          href={buildGoogleMapsSearchUrl(focusTarget)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-4 min-h-[40px] px-4 py-2 rounded-xl bg-orange-600 text-white text-xs font-semibold hover:bg-orange-700 inline-flex items-center gap-2 transition-colors"
+        >
+          <ExternalLink className="w-3.5 h-3.5" />
+          Buka di Google Maps
+        </a>
+      )}
+    </div>
+  );
 }
 
 function PlaceMarkerItem({
@@ -84,6 +119,9 @@ function PlaceMarkerItem({
 
   const displayTitle = place.gmapsTitle || place.name;
   const displayDistance = place.gpsDistanceKm ?? place.distanceKm;
+  const condition = getPlaceConditionSummary(place);
+  const outlets = condition.facilities.find((f) => f.key === 'outlets');
+  const musholla = condition.facilities.find((f) => f.key === 'musholla');
 
   return (
     <>
@@ -118,24 +156,20 @@ function PlaceMarkerItem({
           onCloseClick={() => setInfoOpen(false)}
         >
           <div className="p-1 text-[#1E1611] font-sans">
-            {(place.gmapsPhotoUri || place.coverImage) && (
-              <img
-                src={place.gmapsPhotoUri || place.coverImage}
-                alt={displayTitle}
-                referrerPolicy="strict-origin-when-cross-origin"
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none';
-                }}
-                className="w-full h-24 object-cover rounded-lg mb-2 bg-[#F7EFE5]"
-              />
-            )}
-            <p className="font-display font-bold text-sm leading-snug">{displayTitle}</p>
-            <p className="text-xs text-[#6B5B51] mt-0.5">
-              {place.campusArea} · {displayDistance.toFixed(1)} km
-              {userLocation ? ' dari GPS' : ''}
-            </p>
+            <div className="flex items-start gap-2.5">
+              <div className="w-10 h-10 rounded-xl bg-[#FFF4E6] border border-orange-200 flex items-center justify-center text-orange-600 shrink-0">
+                <UtensilsCrossed className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <p className="font-display font-bold text-sm leading-snug">{displayTitle}</p>
+                <p className="text-xs text-[#6B5B51] mt-0.5">
+                  {place.campusArea} · {displayDistance.toFixed(1)} km
+                  {userLocation ? ' dari lokasi' : ''}
+                </p>
+              </div>
+            </div>
             {place.gmapsRating ? (
-              <p className="text-xs font-medium text-amber-700 mt-1 inline-flex items-center gap-1">
+              <p className="text-xs font-medium text-amber-700 mt-2 inline-flex items-center gap-1">
                 <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
                 {place.gmapsRating.toFixed(1)}
                 {place.gmapsUserRatingCount
@@ -159,7 +193,12 @@ function PlaceMarkerItem({
                 ? 'Buka'
                 : 'Tutup'}
               {place.openHoursToday ? ` · ${place.openHoursToday}` : ''}
-              {place.isVerified ? ` · Keramaian: ${place.crowdLevel}` : ''}
+            </p>
+            <p className="text-[11px] font-medium text-[#1E1611] mt-1">
+              {condition.currentCrowdLabel} · {condition.seatLabel}
+            </p>
+            <p className="text-[11px] text-[#6B5B51] mt-0.5">
+              Stopkontak: {outlets?.status === 'available' ? 'Ada' : outlets?.status === 'unavailable' ? 'Terbatas' : 'Cek'} · Musholla: {musholla?.status === 'available' ? 'Ada' : musholla?.status === 'unavailable' ? 'Tidak ada' : 'Cek'}
             </p>
             <div className="flex items-center gap-2 mt-2.5">
               <button
@@ -193,19 +232,19 @@ function InteractiveMapCanvas({
   userLocation,
   onSelectPlace,
   onOpenDetail,
+  onPickLocation,
 }: ExploreMapProps) {
   const status = useApiLoadingStatus();
+  const focusTarget = selectedPlace || places[0] || null;
   const initial = userLocation
-    ? { lat: userLocation.lat, lng: userLocation.lng, zoom: 15 }
+    ? { lat: userLocation.lat, lng: userLocation.lng, zoom: 14 }
     : CITY_CENTERS[cityFilter];
 
   if (status === APILoadingStatus.FAILED || status === APILoadingStatus.AUTH_FAILURE) {
     return (
       <MapUnavailablePlaceholder
-        selectedPlace={selectedPlace}
-        places={places}
-        userLocation={userLocation}
-        reason="Peta interaktif sedang tidak dapat dimuat (periksa koneksi atau konfigurasi Google Maps API key)."
+        focusTarget={focusTarget}
+        message="Google Maps gagal dimuat pada domain ini. Pastikan API key dan pembatasan HTTP Referrer sudah benar."
       />
     );
   }
@@ -222,6 +261,12 @@ function InteractiveMapCanvas({
         fullscreenControl={true}
         internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
         style={{ width: '100%', height: '100%' }}
+        onClick={(ev) => {
+          const latLng = ev.detail.latLng;
+          if (latLng && onPickLocation) {
+            onPickLocation({ lat: latLng.lat, lng: latLng.lng });
+          }
+        }}
       >
         <MapCameraSync
           selectedPlace={selectedPlace}
@@ -232,7 +277,7 @@ function InteractiveMapCanvas({
         {userLocation && (
           <AdvancedMarker
             position={{ lat: userLocation.lat, lng: userLocation.lng }}
-            title="Posisi GPS Kamu Saat Ini"
+            title="Posisi Aktif Kamu Saat Ini"
             zIndex={60}
           >
             <div className="relative flex items-center justify-center">
@@ -257,62 +302,6 @@ function InteractiveMapCanvas({
   );
 }
 
-function MapUnavailablePlaceholder({
-  selectedPlace,
-  places,
-  userLocation,
-  reason,
-}: {
-  selectedPlace: PlaceRecord | null;
-  places: PlaceRecord[];
-  userLocation?: GpsCoordinates | null;
-  reason: string;
-}) {
-  const focusPlace = selectedPlace || places[0] || null;
-  const focusTitle = focusPlace ? focusPlace.gmapsTitle || focusPlace.name : '';
-  return (
-    <div className="w-full h-[360px] lg:h-[580px] bg-gradient-to-br from-[#FFF7ED] to-[#FFEDD5] flex flex-col items-center justify-center p-6 text-center">
-      <div className="w-12 h-12 rounded-2xl bg-white border border-orange-200 flex items-center justify-center text-orange-600 mb-3 shadow-xs">
-        <MapPin className="w-6 h-6" />
-      </div>
-      <h3 className="font-display text-base font-bold text-[#1E1611] max-w-md">
-        Pratinjau Lokasi Google Maps
-      </h3>
-      <p className="text-sm text-[#574B43] mt-1.5 max-w-md leading-relaxed">{reason}</p>
-      {focusPlace && (
-        <div className="mt-4 bg-white border border-[#EADFD3] rounded-xl p-4 max-w-sm w-full text-left">
-          <p className="text-xs font-medium text-orange-700">Lokasi Terpilih</p>
-          <p className="font-display font-bold text-sm text-[#1E1611] mt-0.5">{focusTitle}</p>
-          <p className="text-xs text-[#6B5B51] mt-1">{focusPlace.address}</p>
-          <p className="text-xs font-mono text-[#6B5B51] mt-1 tabular-nums">
-            {focusPlace.lat.toFixed(4)}, {focusPlace.lng.toFixed(4)}
-          </p>
-          <div className="flex items-center gap-2 mt-3">
-            <a
-              href={buildGoogleMapsSearchUrl(focusPlace)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-orange-600 text-white text-xs font-medium hover:bg-orange-700 transition-colors"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              Buka di Google Maps
-            </a>
-            <a
-              href={buildDirectionsUrl(focusPlace, userLocation)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-orange-200 text-orange-700 text-xs font-medium hover:bg-orange-50 transition-colors"
-            >
-              <Navigation className="w-3.5 h-3.5" />
-              Get Directions
-            </a>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function ExploreMap({
   places,
   selectedPlace,
@@ -320,6 +309,7 @@ export function ExploreMap({
   userLocation,
   onSelectPlace,
   onOpenDetail,
+  onPickLocation,
 }: ExploreMapProps) {
   const apiKey = getGoogleMapsApiKey();
   const focusTarget = selectedPlace || places[0] || null;
@@ -333,23 +323,21 @@ export function ExploreMap({
             {selectedPlace
               ? `Terpilih: ${selectedTitle}`
               : userLocation
-              ? `Posisi GPS Aktif · ${places.length} lokasi terdekat`
-              : `Peta Sekitar Kampus (${places.length} lokasi)`}
+              ? `Lokasi Aktif · ${places.length} tempat terdekat`
+              : `Google Maps · ${places.length} lokasi tersedia`}
           </p>
           <p className="text-xs text-[#6B5B51] truncate">
             {selectedPlace
               ? `${selectedPlace.campusArea} · ${selectedPlace.address}`
-              : 'Klik marker oranye di peta atau pilih kartu tempat makan di samping'}
+              : 'Klik titik mana pun di peta untuk pindah posisi & muat tempat terdekat baru'}
           </p>
         </div>
       </div>
 
       {!apiKey ? (
         <MapUnavailablePlaceholder
-          selectedPlace={selectedPlace}
-          places={places}
-          userLocation={userLocation}
-          reason="Environment variable VITE_GOOGLE_MAPS_API_KEY belum dikonfigurasi. Gunakan tautan langsung Google Maps di bawah ini."
+          focusTarget={focusTarget}
+          message="Kunci Google Maps API belum tersedia di environment ini."
         />
       ) : (
         <InteractiveMapCanvas
@@ -359,6 +347,7 @@ export function ExploreMap({
           userLocation={userLocation}
           onSelectPlace={onSelectPlace}
           onOpenDetail={onOpenDetail}
+          onPickLocation={onPickLocation}
         />
       )}
 
