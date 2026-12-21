@@ -71,7 +71,6 @@ export function CompareView({
                   alt={title}
                   title={title}
                   category={p.category}
-                  fallbackSeed={p.id}
                   svgTheme={p.svgTheme}
                   attribution={p.gmapsPhotoUri ? p.gmapsPhotoAttribution : undefined}
                   className="w-full h-40"

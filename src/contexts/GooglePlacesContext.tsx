@@ -77,6 +77,7 @@ interface GooglePlacesContextValue {
     center?: { lat: number; lng: number }
   ) => Promise<void>;
   enrichPlaceById: (place: PlaceRecord) => Promise<void>;
+  retryActiveSearch: () => Promise<void>;
 }
 
 const DEFAULT_VALUE: GooglePlacesContextValue = {
@@ -92,6 +93,7 @@ const DEFAULT_VALUE: GooglePlacesContextValue = {
   fetchDefaultCitiesPlaces: async () => {},
   searchPlacesByText: async () => {},
   enrichPlaceById: async () => {},
+  retryActiveSearch: async () => {},
 };
 
 const GooglePlacesContext = createContext<GooglePlacesContextValue>(DEFAULT_VALUE);
@@ -511,9 +513,10 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
     }
   }, [apiStatus]);
 
-  // Deduplication guards so StrictMode / re-renders never repeat or retry failed calls
+  // Deduplication guards so StrictMode / re-renders never repeat in-flight or succeeded calls
   const attemptedRegionKeysRef = useRef<Set<string>>(new Set());
   const attemptedEnrichIdsRef = useRef<Set<string>>(new Set());
+  const lastFetchRef = useRef<(() => Promise<void>) | null>(null);
 
   const runSearchNearbyWithFallback = useCallback(
     async (
@@ -586,6 +589,19 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
     }) => {
       setActiveKey(cacheKey);
       setActiveRegionLabel(regionLabel);
+      lastFetchRef.current = async () => {
+        attemptedRegionKeysRef.current.delete(cacheKey);
+        await fetchNearbyPlaces({
+          lat,
+          lng,
+          cityHint,
+          regionLabel,
+          radiusMeters,
+          byDistance,
+          cacheKey,
+          forceRefresh: true,
+        });
+      };
 
       if (!placesLib) return;
       if (!forceRefresh && attemptedRegionKeysRef.current.has(cacheKey)) {
@@ -613,6 +629,7 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
         const valid = mapped.filter((item): item is PlaceRecord => item !== null);
         setPlacesByRegion((prev) => ({ ...prev, [cacheKey]: valid }));
       } catch (err) {
+        attemptedRegionKeysRef.current.delete(cacheKey);
         if (isQuotaError(err)) {
           window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
         }
@@ -644,6 +661,17 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
     }) => {
       setActiveKey(cacheKey);
       setActiveRegionLabel(regionLabel);
+      lastFetchRef.current = async () => {
+        attemptedRegionKeysRef.current.delete(cacheKey);
+        await fetchMultiCampusPlaces({
+          hubs,
+          regionLabel,
+          cacheKey,
+          maxPerHub,
+          maxTotal,
+          forceRefresh: true,
+        });
+      };
 
       if (!placesLib || hubs.length === 0) return;
       if (!forceRefresh && attemptedRegionKeysRef.current.has(cacheKey)) {
@@ -709,11 +737,13 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
               : merged;
           setPlacesByRegion((prev) => ({ ...prev, [cacheKey]: finalList }));
         } else {
+          attemptedRegionKeysRef.current.delete(cacheKey);
           setNearbyError(
             'Tidak dapat memuat daftar tempat terbaru dari Google Maps saat ini.'
           );
         }
       } catch (err) {
+        attemptedRegionKeysRef.current.delete(cacheKey);
         if (isQuotaError(err)) {
           window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
         }
@@ -742,6 +772,17 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
       const combinedKey = 'city:Semua:multi';
       setActiveKey(combinedKey);
       setActiveRegionLabel('Malang & Surabaya (Area Kampus)');
+      lastFetchRef.current = async () => {
+        attemptedRegionKeysRef.current.delete(combinedKey);
+        attemptedRegionKeysRef.current.delete('city:Malang:multi');
+        attemptedRegionKeysRef.current.delete('city:Surabaya:multi');
+        await fetchDefaultCitiesPlaces({
+          malangHubs,
+          surabayaHubs,
+          malangTarget,
+          surabayaTarget,
+        });
+      };
 
       if (!placesLib) return;
       if (attemptedRegionKeysRef.current.has(combinedKey)) {
@@ -831,11 +872,17 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
             [combinedKey]: merged,
           }));
         } else {
+          attemptedRegionKeysRef.current.delete(combinedKey);
+          attemptedRegionKeysRef.current.delete('city:Malang:multi');
+          attemptedRegionKeysRef.current.delete('city:Surabaya:multi');
           setNearbyError(
             'Tidak dapat memuat daftar tempat terbaru dari Google Maps saat ini.'
           );
         }
       } catch (err) {
+        attemptedRegionKeysRef.current.delete(combinedKey);
+        attemptedRegionKeysRef.current.delete('city:Malang:multi');
+        attemptedRegionKeysRef.current.delete('city:Surabaya:multi');
         if (isQuotaError(err)) {
           window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
         }
@@ -849,10 +896,13 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
     [placesLib, runSearchNearbyWithFallback]
   );
 
-  // Sync a directory/owner place that has a googlePlaceId using Place.fetchFields
+  // Sync a directory/owner place OR a Google Maps place with missing photos using Place.fetchFields
   const enrichPlaceById = useCallback(
     async (place: PlaceRecord) => {
-      if (!placesLib || place.isFromGoogleMaps || !place.googlePlaceId) return;
+      if (!placesLib || !place.googlePlaceId) return;
+      const needsGooglePhotoRefresh =
+        place.isFromGoogleMaps && (!place.gmapsPhotos || place.gmapsPhotos.length === 0);
+      if (place.isFromGoogleMaps && !needsGooglePhotoRefresh) return;
       if (attemptedEnrichIdsRef.current.has(place.id)) return;
       attemptedEnrichIdsRef.current.add(place.id);
 
@@ -920,24 +970,31 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
         const price = mapPriceInfo(typed.priceRange, typed.priceLevel);
         const servesOptions = extractServesOptions(typed);
 
+        const nextEnrichment: GoogleMapsEnrichment = {
+          googlePlaceId: place.googlePlaceId,
+        };
+        if (typed.displayName) nextEnrichment.gmapsTitle = typed.displayName;
+        if (firstPhoto?.uri) nextEnrichment.gmapsPhotoUri = firstPhoto.uri;
+        if (firstPhoto?.attribution) {
+          nextEnrichment.gmapsPhotoAttribution = firstPhoto.attribution;
+        }
+        if (gmapsPhotos.length > 0) nextEnrichment.gmapsPhotos = gmapsPhotos;
+        if (typed.googleMapsURI) nextEnrichment.googleMapsUri = typed.googleMapsURI;
+        if (typed.websiteURI) nextEnrichment.websiteUri = typed.websiteURI;
+        if (typeof typed.rating === 'number') nextEnrichment.gmapsRating = typed.rating;
+        if (typeof typed.userRatingCount === 'number') {
+          nextEnrichment.gmapsUserRatingCount = typed.userRatingCount;
+        }
+        if (hours.openHoursSchedule) {
+          nextEnrichment.openHoursSchedule = hours.openHoursSchedule;
+        }
+        if (hours.openHoursToday) nextEnrichment.openHoursToday = hours.openHoursToday;
+        if (price.text) nextEnrichment.priceRangeText = price.text;
+        if (servesOptions.length > 0) nextEnrichment.servesOptions = servesOptions;
+
         setEnrichmentsById((prev) => ({
           ...prev,
-          [place.id]: {
-            googlePlaceId: place.googlePlaceId,
-            gmapsTitle: typed.displayName || undefined,
-            gmapsPhotoUri: firstPhoto?.uri,
-            gmapsPhotoAttribution: firstPhoto?.attribution,
-            gmapsPhotos: gmapsPhotos.length > 0 ? gmapsPhotos : undefined,
-            googleMapsUri: typed.googleMapsURI || undefined,
-            websiteUri: typed.websiteURI || undefined,
-            gmapsRating: typeof typed.rating === 'number' ? typed.rating : undefined,
-            gmapsUserRatingCount:
-              typeof typed.userRatingCount === 'number' ? typed.userRatingCount : undefined,
-            openHoursSchedule: hours.openHoursSchedule,
-            openHoursToday: hours.openHoursToday,
-            priceRangeText: price.text,
-            servesOptions: servesOptions.length > 0 ? servesOptions : undefined,
-          },
+          [place.id]: nextEnrichment,
         }));
       } catch (err) {
         if (isQuotaError(err)) {
@@ -955,6 +1012,10 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
       const cacheKey = `text:${cityHint}:${trimmed.toLowerCase()}`;
       setActiveKey(cacheKey);
       setActiveRegionLabel(`Hasil Pencarian: "${trimmed}"`);
+      lastFetchRef.current = async () => {
+        attemptedRegionKeysRef.current.delete(cacheKey);
+        await searchPlacesByText(trimmed, cityHint, center);
+      };
 
       if (attemptedRegionKeysRef.current.has(cacheKey)) {
         return;
@@ -1017,6 +1078,7 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
         const valid = mapped.filter((item): item is PlaceRecord => item !== null);
         setPlacesByRegion((prev) => ({ ...prev, [cacheKey]: valid }));
       } catch (err) {
+        attemptedRegionKeysRef.current.delete(cacheKey);
         if (isQuotaError(err)) {
           window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
         }
@@ -1029,6 +1091,13 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
     },
     [placesLib]
   );
+
+  const retryActiveSearch = useCallback(async () => {
+    setNearbyError('');
+    if (lastFetchRef.current) {
+      await lastFetchRef.current();
+    }
+  }, []);
 
   const gmapsPlaces = useMemo(() => {
     if (activeKey && placesByRegion[activeKey]) {
@@ -1062,6 +1131,7 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
       fetchDefaultCitiesPlaces,
       searchPlacesByText,
       enrichPlaceById,
+      retryActiveSearch,
     }),
     [
       placesLib,
@@ -1075,6 +1145,7 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
       fetchDefaultCitiesPlaces,
       searchPlacesByText,
       enrichPlaceById,
+      retryActiveSearch,
     ]
   );
 

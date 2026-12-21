@@ -23,7 +23,6 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { formatRupiah, sanitizeSlugId } from '../lib/format';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { getDefaultCoverImage } from '../lib/placeImages';
 import type {
   CityName,
   CrowdLevel,
@@ -221,7 +220,6 @@ export function OwnerDashboard({ onPlacesChanged, onPreviewPlace }: OwnerDashboa
       hasOutlets,
       hasAc,
       isVerified: true,
-      coverImage: getDefaultCoverImage(category),
       description: description.trim().slice(0, 500),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),

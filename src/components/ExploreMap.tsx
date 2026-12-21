@@ -11,7 +11,6 @@ import {
 } from '@vis.gl/react-google-maps';
 import { ExternalLink, MapPin, Navigation, Star } from 'lucide-react';
 import { formatRupiah } from '../lib/format';
-import { getFallbackPlaceImage } from '../lib/placeImages';
 import {
   buildDirectionsUrl,
   buildGoogleMapsSearchUrl,
@@ -119,21 +118,17 @@ function PlaceMarkerItem({
           onCloseClick={() => setInfoOpen(false)}
         >
           <div className="p-1 text-[#1E1611] font-sans">
-            <img
-              src={
-                place.gmapsPhotoUri ||
-                place.coverImage ||
-                getFallbackPlaceImage(place.category, place.id)
-              }
-              alt={displayTitle}
-              referrerPolicy="no-referrer"
-              onError={(e) => {
-                const img = e.currentTarget;
-                const fallback = getFallbackPlaceImage(place.category, place.id);
-                if (img.src !== fallback) img.src = fallback;
-              }}
-              className="w-full h-24 object-cover rounded-lg mb-2 bg-[#F7EFE5]"
-            />
+            {(place.gmapsPhotoUri || place.coverImage) && (
+              <img
+                src={place.gmapsPhotoUri || place.coverImage}
+                alt={displayTitle}
+                referrerPolicy="strict-origin-when-cross-origin"
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                }}
+                className="w-full h-24 object-cover rounded-lg mb-2 bg-[#F7EFE5]"
+              />
+            )}
             <p className="font-display font-bold text-sm leading-snug">{displayTitle}</p>
             <p className="text-xs text-[#6B5B51] mt-0.5">
               {place.campusArea} · {displayDistance.toFixed(1)} km

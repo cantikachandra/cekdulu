@@ -51,7 +51,6 @@ import type {
   StudentReport,
   WifiQuality,
 } from '../types/cekdulu';
-import { getFallbackPlaceImage } from '../lib/placeImages';
 import { PlaceMedia } from './PlaceMedia';
 
 interface PlaceDetailModalProps {
@@ -147,9 +146,11 @@ export function PlaceDetailModal({
   const [reports, setReports] = useState<StudentReport[]>([]);
   const [reportsLoading, setReportsLoading] = useState(true);
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
+  const [failedThumbs, setFailedThumbs] = useState<Set<number>>(() => new Set());
 
   useEffect(() => {
     setActivePhotoIdx(0);
+    setFailedThumbs(new Set());
   }, [place.id]);
 
   const galleryPhotos = useMemo(() => {
@@ -382,7 +383,6 @@ export function PlaceDetailModal({
                     alt={`${place.gmapsTitle || place.name} foto ${activePhotoIdx + 1}`}
                     title={place.gmapsTitle || place.name}
                     category={place.category}
-                    fallbackSeed={place.id}
                     svgTheme={place.svgTheme}
                     attribution={activePhoto?.attribution}
                     className="w-full h-60 md:h-full min-h-[220px]"
@@ -390,36 +390,36 @@ export function PlaceDetailModal({
                 </div>
                 {galleryPhotos.length > 1 && (
                   <div className="grid grid-cols-5 gap-1.5">
-                    {galleryPhotos.slice(0, 5).map((photoItem, idx) => (
-                      <button
-                        key={`${place.id}_photo_${idx}`}
-                        type="button"
-                        onClick={() => setActivePhotoIdx(idx)}
-                        aria-label={`Lihat foto ${idx + 1} ${place.gmapsTitle || place.name}`}
-                        className={`relative h-14 rounded-lg overflow-hidden border-2 transition-colors cursor-pointer ${
-                          idx === activePhotoIdx
-                            ? 'border-orange-600'
-                            : 'border-[#EADFD3] hover:border-orange-300 opacity-80 hover:opacity-100'
-                        }`}
-                      >
-                        <img
-                          src={photoItem.uri}
-                          alt={`${place.gmapsTitle || place.name} thumbnail ${idx + 1}`}
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                          onError={(e) => {
-                            const fallback = getFallbackPlaceImage(
-                              place.category,
-                              `${place.id}_${idx}`
-                            );
-                            if (e.currentTarget.src !== fallback) {
-                              e.currentTarget.src = fallback;
-                            }
-                          }}
-                          className="w-full h-full object-cover"
-                        />
-                      </button>
-                    ))}
+                    {galleryPhotos.slice(0, 5).map((photoItem, idx) =>
+                      failedThumbs.has(idx) ? null : (
+                        <button
+                          key={`${place.id}_photo_${idx}`}
+                          type="button"
+                          onClick={() => setActivePhotoIdx(idx)}
+                          aria-label={`Lihat foto ${idx + 1} ${place.gmapsTitle || place.name}`}
+                          className={`relative h-14 rounded-lg overflow-hidden border-2 transition-colors cursor-pointer ${
+                            idx === activePhotoIdx
+                              ? 'border-orange-600'
+                              : 'border-[#EADFD3] hover:border-orange-300 opacity-80 hover:opacity-100'
+                          }`}
+                        >
+                          <img
+                            src={photoItem.uri}
+                            alt={`${place.gmapsTitle || place.name} thumbnail ${idx + 1}`}
+                            loading="lazy"
+                            referrerPolicy="strict-origin-when-cross-origin"
+                            onError={() => {
+                              setFailedThumbs((prev) => {
+                                const next = new Set(prev);
+                                next.add(idx);
+                                return next;
+                              });
+                            }}
+                            className="w-full h-full object-cover"
+                          />
+                        </button>
+                      )
+                    )}
                   </div>
                 )}
               </div>

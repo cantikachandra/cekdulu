@@ -81,6 +81,7 @@ function CekDuluApp() {
     fetchDefaultCitiesPlaces,
     searchPlacesByText,
     enrichPlaceById,
+    retryActiveSearch,
   } = useGooglePlaces();
 
   const [quotaExceeded, setQuotaExceeded] = useState(false);
@@ -493,7 +494,12 @@ function CekDuluApp() {
   }, [selectedPlace, enrichPlaceById]);
 
   useEffect(() => {
-    if (detailPlace && detailPlace.googlePlaceId && !detailPlace.isFromGoogleMaps) {
+    if (!detailPlace || !detailPlace.googlePlaceId) return;
+    if (
+      !detailPlace.isFromGoogleMaps ||
+      !detailPlace.gmapsPhotos ||
+      detailPlace.gmapsPhotos.length === 0
+    ) {
       void enrichPlaceById(detailPlace);
     }
   }, [detailPlace, enrichPlaceById]);
@@ -864,13 +870,24 @@ function CekDuluApp() {
                               'Pastikan Google Maps API aktif atau gunakan kolom pencarian di atas untuk mencari kafe/warung.'
                             : 'Coba longgarkan batas budget, jarak, atau cari langsung di Google Maps.'}
                         </p>
-                        {allPlaces.length > 0 && (
+                        {allPlaces.length > 0 ? (
                           <button
                             type="button"
                             onClick={() => setFilters(INITIAL_FILTERS)}
                             className="mt-4 min-h-[40px] px-4 py-2 rounded-xl bg-orange-600 text-white text-xs font-semibold hover:bg-orange-700 cursor-pointer"
                           >
                             Tampilkan Semua Tempat
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void loadDirectoryData();
+                              void retryActiveSearch();
+                            }}
+                            className="mt-4 min-h-[40px] px-4 py-2 rounded-xl bg-orange-600 text-white text-xs font-semibold hover:bg-orange-700 cursor-pointer"
+                          >
+                            Muat Ulang Peta &amp; Daftar Tempat
                           </button>
                         )}
                       </div>

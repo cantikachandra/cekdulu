@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -74,19 +74,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
   const [authBusy, setAuthBusy] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const registeringRef = useRef(false);
 
   const loadUserContext = useCallback(async (currentUser: User) => {
-    const userPath = `users/${currentUser.uid}`;
     try {
       const userRef = doc(db, 'users', currentUser.uid);
       const snap = await getDoc(userRef);
       if (snap.exists()) {
         const data = snap.data() as UserProfile;
         setProfile(data);
-        if (data.preferredMode === 'mahasiswa' || data.preferredMode === 'pemilik') {
-          setWorkspaceModeState(data.preferredMode);
-        }
-      } else {
+        // Keep the user on Explore map & places list when logging in instead of auto-hiding Explore
+      } else if (!registeringRef.current) {
         const fallbackName =
           currentUser.displayName ||
           currentUser.email?.split('@')[0] ||
@@ -104,15 +102,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setProfile(newProfile);
       }
     } catch (err) {
-      handleFirestoreError(err, OperationType.GET, userPath);
+      console.warn('Sinkronisasi profil pengguna dilewati:', err);
     }
 
-    const favPath = `users/${currentUser.uid}/favorites`;
     try {
       const favSnap = await getDocs(collection(db, 'users', currentUser.uid, 'favorites'));
       setFavoriteIds(favSnap.docs.map((d) => d.id));
     } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, favPath);
+      console.warn('Sinkronisasi daftar favorit dilewati:', err);
     }
   }, []);
 
@@ -144,6 +141,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const registerWithEmail = useCallback(
     async (name: string, email: string, password: string) => {
       setAuthBusy(true);
+      registeringRef.current = true;
       try {
         const cleanName = name.trim().slice(0, 80) || email.split('@')[0] || 'Pengguna CekDulu';
         const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
@@ -165,6 +163,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         });
         setAuthModalOpen(false);
       } finally {
+        registeringRef.current = false;
         setAuthBusy(false);
       }
     },
@@ -202,7 +201,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}`);
+        console.warn('Tidak dapat menyimpan preferensi mode:', err);
       }
     },
     [user]

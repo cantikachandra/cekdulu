@@ -50,7 +50,6 @@ export function PlaceCard({
             alt={`${displayTitle} di ${place.campusArea}`}
             title={displayTitle}
             category={place.category}
-            fallbackSeed={place.id}
             svgTheme={place.svgTheme}
             attribution={place.gmapsPhotoUri ? place.gmapsPhotoAttribution : undefined}
             className="w-full h-44 sm:h-full sm:min-h-[172px]"
