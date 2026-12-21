@@ -11,6 +11,7 @@ import {
 } from '@vis.gl/react-google-maps';
 import { ExternalLink, MapPin, Navigation, Star } from 'lucide-react';
 import { formatRupiah } from '../lib/format';
+import { getFallbackPlaceImage } from '../lib/placeImages';
 import {
   buildDirectionsUrl,
   buildGoogleMapsSearchUrl,
@@ -28,9 +29,9 @@ interface ExploreMapProps {
 }
 
 const CITY_CENTERS: Record<'Semua' | CityName, { lat: number; lng: number; zoom: number }> = {
-  Semua: { lat: -7.944, lng: 112.612, zoom: 13 },
-  Malang: { lat: -7.944, lng: 112.612, zoom: 13 },
-  Surabaya: { lat: -7.285, lng: 112.776, zoom: 13 },
+  Semua: { lat: -7.61, lng: 112.71, zoom: 9 },
+  Malang: { lat: -7.948, lng: 112.614, zoom: 13 },
+  Surabaya: { lat: -7.285, lng: 112.776, zoom: 12 },
 };
 
 function MapCameraSync({
@@ -118,6 +119,21 @@ function PlaceMarkerItem({
           onCloseClick={() => setInfoOpen(false)}
         >
           <div className="p-1 text-[#1E1611] font-sans">
+            <img
+              src={
+                place.gmapsPhotoUri ||
+                place.coverImage ||
+                getFallbackPlaceImage(place.category, place.id)
+              }
+              alt={displayTitle}
+              referrerPolicy="no-referrer"
+              onError={(e) => {
+                const img = e.currentTarget;
+                const fallback = getFallbackPlaceImage(place.category, place.id);
+                if (img.src !== fallback) img.src = fallback;
+              }}
+              className="w-full h-24 object-cover rounded-lg mb-2 bg-[#F7EFE5]"
+            />
             <p className="font-display font-bold text-sm leading-snug">{displayTitle}</p>
             <p className="text-xs text-[#6B5B51] mt-0.5">
               {place.campusArea} · {displayDistance.toFixed(1)} km
@@ -142,7 +158,11 @@ function PlaceMarkerItem({
               </p>
             ) : null}
             <p className="text-[11px] text-[#574B43] mt-1">
-              {place.isOpen ? 'Buka' : 'Tutup'}
+              {place.isOpenKnown === false
+                ? 'Cek jam'
+                : place.isOpen
+                ? 'Buka'
+                : 'Tutup'}
               {place.openHoursToday ? ` · ${place.openHoursToday}` : ''}
               {place.isVerified ? ` · Keramaian: ${place.crowdLevel}` : ''}
             </p>

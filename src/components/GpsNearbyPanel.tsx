@@ -172,6 +172,7 @@ export function GpsNearbyPanel({
                           alt={title}
                           title={title}
                           category={place.category}
+                          fallbackSeed={place.id}
                           svgTheme={place.svgTheme}
                           attribution={place.gmapsPhotoUri ? place.gmapsPhotoAttribution : undefined}
                           className="w-full h-28"
@@ -183,8 +184,20 @@ export function GpsNearbyPanel({
                           <span className="font-mono font-bold text-orange-700 tabular-nums">
                             {distance.toFixed(2)} km
                           </span>
-                          <span className={place.isOpen ? 'text-emerald-700 font-medium' : 'text-rose-700 font-medium'}>
-                            {place.isOpen ? 'Buka' : 'Tutup'}
+                          <span
+                            className={
+                              place.isOpenKnown === false
+                                ? 'text-[#6B5B51] font-medium'
+                                : place.isOpen
+                                ? 'text-emerald-700 font-medium'
+                                : 'text-rose-700 font-medium'
+                            }
+                          >
+                            {place.isOpenKnown === false
+                              ? 'Cek jam'
+                              : place.isOpen
+                              ? 'Buka'
+                              : 'Tutup'}
                           </span>
                         </div>
 

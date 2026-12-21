@@ -23,6 +23,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { formatRupiah, sanitizeSlugId } from '../lib/format';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { getDefaultCoverImage } from '../lib/placeImages';
 import type {
   CityName,
   CrowdLevel,
@@ -45,10 +46,12 @@ const CAMPUS_PRESETS: Array<{
   lng: number;
 }> = [
   { label: 'Malang — UB / Suhat', city: 'Malang', campusArea: 'UB / Soekarno Hatta', lat: -7.9442, lng: 112.6152 },
-  { label: 'Malang — UM / Sumbersari', city: 'Malang', campusArea: 'UM / Sumbersari', lat: -7.9589, lng: 112.6145 },
-  { label: 'Surabaya — ITS / Keputih', city: 'Surabaya', campusArea: 'ITS / Sukolilo - Keputih', lat: -7.2845, lng: 112.7958 },
+  { label: 'Malang — UM / Sumbersari', city: 'Malang', campusArea: 'UM / Sumbersari', lat: -7.9612, lng: 112.6174 },
+  { label: 'Malang — UMM / Tlogomas', city: 'Malang', campusArea: 'UMM / Tlogomas', lat: -7.9211, lng: 112.5993 },
+  { label: 'Malang — Polinema', city: 'Malang', campusArea: 'Polinema / Suhat', lat: -7.9467, lng: 112.6156 },
+  { label: 'Surabaya — ITS / Keputih', city: 'Surabaya', campusArea: 'ITS / Sukolilo - Keputih', lat: -7.2823, lng: 112.7949 },
   { label: 'Surabaya — Unair / Dharmawangsa', city: 'Surabaya', campusArea: 'Unair Kampus B / Dharmawangsa', lat: -7.2725, lng: 112.7581 },
-  { label: 'Surabaya — UPN / Rungkut', city: 'Surabaya', campusArea: 'UPN Veteran / Rungkut', lat: -7.3318, lng: 112.7882 },
+  { label: 'Surabaya — UPN / Rungkut', city: 'Surabaya', campusArea: 'UPN Veteran / Rungkut', lat: -7.3333, lng: 112.7885 },
 ];
 
 export function OwnerDashboard({ onPlacesChanged, onPreviewPlace }: OwnerDashboardProps) {
@@ -218,10 +221,7 @@ export function OwnerDashboard({ onPlacesChanged, onPreviewPlace }: OwnerDashboa
       hasOutlets,
       hasAc,
       isVerified: true,
-      coverImage:
-        category === 'Kafe Belajar' || category === 'Kedai Kopi'
-          ? '/src/assets/images/cafe_malang_study_1796731467096.jpg'
-          : '/src/assets/images/kantin_nasi_surabaya_1796731468237.jpg',
+      coverImage: getDefaultCoverImage(category),
       description: description.trim().slice(0, 500),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),

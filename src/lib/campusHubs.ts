@@ -83,13 +83,42 @@ export const CAMPUS_HUBS: CampusHub[] = [
   },
 ];
 
-export const DEFAULT_MALANG_HUBS: CampusHub[] = CAMPUS_HUBS.filter((h) =>
-  ['ub', 'um', 'umm', 'polinema'].includes(h.id)
-);
+// Wider non-overlapping search hubs to reliably populate up to 25 live Malang places
+export const DEFAULT_MALANG_HUBS: CampusHub[] = [
+  ...CAMPUS_HUBS.filter((h) => ['ub', 'um', 'umm', 'polinema', 'suhat'].includes(h.id)),
+  {
+    id: 'ijen_klojen',
+    shortLabel: 'Ijen',
+    regionLabel: 'Sekitar Ijen / Klojen',
+    city: 'Malang',
+    lat: -7.9771,
+    lng: 112.6258,
+    radiusMeters: 1800,
+  },
+  {
+    id: 'dinoyo',
+    shortLabel: 'Dinoyo',
+    regionLabel: 'Sekitar Dinoyo / Lowokwaru',
+    city: 'Malang',
+    lat: -7.9378,
+    lng: 112.6032,
+    radiusMeters: 1600,
+  },
+];
 
-export const DEFAULT_SURABAYA_HUBS: CampusHub[] = CAMPUS_HUBS.filter((h) =>
-  ['its', 'unair'].includes(h.id)
-);
+// Wider non-overlapping search hubs to reliably populate up to 15 live Surabaya places
+export const DEFAULT_SURABAYA_HUBS: CampusHub[] = [
+  ...CAMPUS_HUBS.filter((h) => ['its', 'unair', 'upn'].includes(h.id)),
+  {
+    id: 'gubeng_sby',
+    shortLabel: 'Gubeng',
+    regionLabel: 'Sekitar Gubeng / Tunjungan',
+    city: 'Surabaya',
+    lat: -7.2654,
+    lng: 112.7521,
+    radiusMeters: 1800,
+  },
+];
 
 export function findCampusHubByLabel(label: string): CampusHub | undefined {
   const lower = label.trim().toLowerCase();

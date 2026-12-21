@@ -7,6 +7,8 @@ interface FilterBarProps {
   onChange: (next: PlaceFilters) => void;
   onReset: () => void;
   totalResults: number;
+  malangCount?: number;
+  surabayaCount?: number;
   activeCampusId?: string | null;
   onSelectCampusHub?: (hub: CampusHub | null) => void;
   canSearchGoogleMaps?: boolean;
@@ -19,6 +21,8 @@ export function FilterBar({
   onChange,
   onReset,
   totalResults,
+  malangCount = 0,
+  surabayaCount = 0,
   activeCampusId = null,
   onSelectCampusHub,
   canSearchGoogleMaps = false,
@@ -234,6 +238,9 @@ export function FilterBar({
       <div className="flex items-center justify-between text-xs text-[#6B5B51]">
         <span className="tabular-nums">
           Menampilkan <strong className="text-[#1E1611]">{totalResults}</strong> tempat makan sekitar kampus
+          {(malangCount > 0 || surabayaCount > 0) && filters.city === 'Semua'
+            ? ` (${malangCount} Malang · ${surabayaCount} Surabaya)`
+            : ''}
         </span>
         {hasActiveFilter && (
           <button

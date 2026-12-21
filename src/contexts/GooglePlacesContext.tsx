@@ -62,7 +62,14 @@ interface GooglePlacesContextValue {
     regionLabel: string;
     cacheKey: string;
     maxPerHub?: number;
+    maxTotal?: number;
     forceRefresh?: boolean;
+  }) => Promise<void>;
+  fetchDefaultCitiesPlaces: (params: {
+    malangHubs: CampusHub[];
+    surabayaHubs: CampusHub[];
+    malangTarget?: number;
+    surabayaTarget?: number;
   }) => Promise<void>;
   searchPlacesByText: (
     queryText: string,
@@ -82,6 +89,7 @@ const DEFAULT_VALUE: GooglePlacesContextValue = {
   activeRegionLabel: '',
   fetchNearbyPlaces: async () => {},
   fetchMultiCampusPlaces: async () => {},
+  fetchDefaultCitiesPlaces: async () => {},
   searchPlacesByText: async () => {},
   enrichPlaceById: async () => {},
 };
@@ -121,11 +129,15 @@ const EXTENDED_PLACE_FIELDS = [
 
 function isInvalidFieldError(err: unknown): boolean {
   const msg = String(err || '').toLowerCase();
+  if (msg.includes('api key') || msg.includes('key') || msg.includes('auth') || msg.includes('referer')) {
+    return false;
+  }
   return (
-    msg.includes('invalid') ||
     msg.includes('unknown field') ||
-    msg.includes('unsupported') ||
-    msg.includes('field')
+    msg.includes('unsupported field') ||
+    msg.includes('invalid field') ||
+    msg.includes('invalid property') ||
+    (msg.includes('field') && msg.includes('invalid'))
   );
 }
 
@@ -326,7 +338,7 @@ function extractPhotos(photos?: GooglePlacePhotoLike[], maxCount = 6): PlacePhot
   const list: PlacePhotoItem[] = [];
   for (const photo of photos.slice(0, maxCount)) {
     try {
-      const uri = photo.getURI({ maxWidth: 800 });
+      const uri = photo.getURI({ maxWidth: 640 });
       if (!uri) continue;
       const attr = photo.authorAttributions?.[0];
       const attribution: PlacePhotoAttribution | undefined = attr?.displayName
@@ -392,11 +404,13 @@ async function mapGooglePlaceToRecord(
   const price = mapPriceInfo(place.priceRange, place.priceLevel);
 
   let isOpen = true;
+  let isOpenKnown = false;
   if (typeof place.isOpen === 'function') {
     try {
       const openNow = await place.isOpen();
       if (typeof openNow === 'boolean') {
         isOpen = openNow;
+        isOpenKnown = true;
       }
     } catch {
       // Fallback safely when opening hours cannot be evaluated
@@ -445,6 +459,7 @@ async function mapGooglePlaceToRecord(
     openHoursToday: hours.openHoursToday,
     openHoursSchedule: hours.openHoursSchedule,
     isOpen,
+    isOpenKnown,
     crowdLevel: 'Sedang',
     cleanlinessRating: typeof place.rating === 'number' ? place.rating : 4.5,
     comfortRating: typeof place.rating === 'number' ? place.rating : 4.5,
@@ -519,7 +534,7 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
               center: { lat, lng },
               radius: clampedRadius,
             },
-            includedPrimaryTypes: ['cafe', 'coffee_shop', 'restaurant'],
+            includedPrimaryTypes: ['cafe', 'coffee_shop', 'restaurant', 'bakery'],
             maxResultCount,
             rankPreference: byDistance
               ? SearchNearbyRankPreference.DISTANCE
@@ -528,7 +543,7 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
             region: 'ID',
             internalUsageAttributionIds: ['gmp_mcp_codeassist_v1_aistudio'],
           }),
-          9000
+          9500
         )) as { places?: GooglePlaceLike[] };
         return res.places || [];
       };
@@ -616,13 +631,15 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
       hubs,
       regionLabel,
       cacheKey,
-      maxPerHub = 7,
+      maxPerHub = 10,
+      maxTotal,
       forceRefresh = false,
     }: {
       hubs: CampusHub[];
       regionLabel: string;
       cacheKey: string;
       maxPerHub?: number;
+      maxTotal?: number;
       forceRefresh?: boolean;
     }) => {
       setActiveKey(cacheKey);
@@ -686,7 +703,133 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
         }
 
         if (anySuccess) {
-          setPlacesByRegion((prev) => ({ ...prev, [cacheKey]: merged }));
+          const finalList =
+            typeof maxTotal === 'number' && maxTotal > 0
+              ? merged.slice(0, maxTotal)
+              : merged;
+          setPlacesByRegion((prev) => ({ ...prev, [cacheKey]: finalList }));
+        } else {
+          setNearbyError(
+            'Tidak dapat memuat daftar tempat terbaru dari Google Maps saat ini.'
+          );
+        }
+      } catch (err) {
+        if (isQuotaError(err)) {
+          window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+        }
+        setNearbyError(
+          'Tidak dapat memuat daftar tempat terbaru dari Google Maps saat ini.'
+        );
+      } finally {
+        setNearbyLoading(false);
+      }
+    },
+    [placesLib, runSearchNearbyWithFallback]
+  );
+
+  const fetchDefaultCitiesPlaces = useCallback(
+    async ({
+      malangHubs,
+      surabayaHubs,
+      malangTarget = 25,
+      surabayaTarget = 15,
+    }: {
+      malangHubs: CampusHub[];
+      surabayaHubs: CampusHub[];
+      malangTarget?: number;
+      surabayaTarget?: number;
+    }) => {
+      const combinedKey = 'city:Semua:multi';
+      setActiveKey(combinedKey);
+      setActiveRegionLabel('Malang & Surabaya (Area Kampus)');
+
+      if (!placesLib) return;
+      if (attemptedRegionKeysRef.current.has(combinedKey)) {
+        return;
+      }
+      attemptedRegionKeysRef.current.add(combinedKey);
+      attemptedRegionKeysRef.current.add('city:Malang:multi');
+      attemptedRegionKeysRef.current.add('city:Surabaya:multi');
+
+      setNearbyLoading(true);
+      setNearbyError('');
+
+      const fetchGroup = async (hubs: CampusHub[], targetCity: string, limitCount: number) => {
+        const settled = await Promise.allSettled(
+          hubs.map(async (hub) => {
+            const rawPlaces = await runSearchNearbyWithFallback(
+              hub.lat,
+              hub.lng,
+              hub.radiusMeters,
+              10,
+              false
+            );
+            const mapped = await Promise.all(
+              rawPlaces.map((p) =>
+                mapGooglePlaceToRecord(
+                  p,
+                  { lat: hub.lat, lng: hub.lng },
+                  hub.city,
+                  hub.regionLabel
+                )
+              )
+            );
+            return mapped.filter((item): item is PlaceRecord => item !== null);
+          })
+        );
+
+        const list: PlaceRecord[] = [];
+        const seen = new Set<string>();
+        let ok = false;
+        let quota = false;
+        for (const r of settled) {
+          if (r.status === 'fulfilled') {
+            ok = true;
+            for (const item of r.value) {
+              const key = item.googlePlaceId || item.id;
+              if (!seen.has(key)) {
+                seen.add(key);
+                list.push({
+                  ...item,
+                  city: targetCity,
+                });
+              }
+            }
+          } else if (isQuotaError(r.reason)) {
+            quota = true;
+          }
+        }
+        // Prefer places that already have Google Maps photos & ratings
+        const sorted = list.sort((a, b) => {
+          const photoDiff = (b.gmapsPhotoUri ? 1 : 0) - (a.gmapsPhotoUri ? 1 : 0);
+          if (photoDiff !== 0) return photoDiff;
+          return (b.gmapsRating || 0) - (a.gmapsRating || 0);
+        });
+        return {
+          items: sorted.slice(0, limitCount),
+          ok,
+          quota,
+        };
+      };
+
+      try {
+        const [malangRes, surabayaRes] = await Promise.all([
+          fetchGroup(malangHubs, 'Malang', malangTarget),
+          fetchGroup(surabayaHubs, 'Surabaya', surabayaTarget),
+        ]);
+
+        if (malangRes.quota || surabayaRes.quota) {
+          window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+        }
+
+        if (malangRes.ok || surabayaRes.ok) {
+          const merged = [...malangRes.items, ...surabayaRes.items];
+          setPlacesByRegion((prev) => ({
+            ...prev,
+            'city:Malang:multi': malangRes.items,
+            'city:Surabaya:multi': surabayaRes.items,
+            [combinedKey]: merged,
+          }));
         } else {
           setNearbyError(
             'Tidak dapat memuat daftar tempat terbaru dari Google Maps saat ini.'
@@ -916,6 +1059,7 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
       activeRegionLabel,
       fetchNearbyPlaces,
       fetchMultiCampusPlaces,
+      fetchDefaultCitiesPlaces,
       searchPlacesByText,
       enrichPlaceById,
     }),
@@ -928,6 +1072,7 @@ function PlacesApiBridge({ children }: { children: React.ReactNode }) {
       activeRegionLabel,
       fetchNearbyPlaces,
       fetchMultiCampusPlaces,
+      fetchDefaultCitiesPlaces,
       searchPlacesByText,
       enrichPlaceById,
     ]

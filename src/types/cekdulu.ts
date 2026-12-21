@@ -86,6 +86,7 @@ export interface PlaceRecord {
   openHoursToday?: string;
   openHoursSchedule?: string[];
   isOpen: boolean;
+  isOpenKnown?: boolean;
   crowdLevel: CrowdLevel;
   cleanlinessRating: number;
   comfortRating: number;

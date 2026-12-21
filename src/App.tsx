@@ -78,6 +78,7 @@ function CekDuluApp() {
     nearbyError,
     fetchNearbyPlaces,
     fetchMultiCampusPlaces,
+    fetchDefaultCitiesPlaces,
     searchPlacesByText,
     enrichPlaceById,
   } = useGooglePlaces();
@@ -243,15 +244,12 @@ function CekDuluApp() {
     [applyGpsCoordinates]
   );
 
-  // Automatically request / read geolocation permission on load so browser location accesses immediately
+  // Silently sync GPS only when permission is already granted so Malang/Surabaya lists always render cleanly on first load
   useEffect(() => {
     if (didAutoRequestGpsRef.current) return;
     didAutoRequestGpsRef.current = true;
 
-    if (!('geolocation' in navigator)) return;
-
-    if (!('permissions' in navigator) || !navigator.permissions?.query) {
-      requestGpsPosition(true);
+    if (!('geolocation' in navigator) || !('permissions' in navigator) || !navigator.permissions?.query) {
       return;
     }
 
@@ -263,12 +261,8 @@ function CekDuluApp() {
       .then((perm) => {
         if (!mounted) return;
         permStatus = perm;
-        if (perm.state === 'granted' || perm.state === 'prompt') {
+        if (perm.state === 'granted') {
           requestGpsPosition(true);
-        } else if (perm.state === 'denied') {
-          setGpsError(
-            'Izin akses lokasi ditolak di browser. Aktifkan izin lokasi pada ikon gembok/pengaturan browser lalu klik Aktifkan GPS, atau pilih area di bawah.'
-          );
         }
         perm.onchange = () => {
           if (mounted && perm.state === 'granted' && !userLocationRef.current && !gpsLoadingRef.current) {
@@ -277,9 +271,7 @@ function CekDuluApp() {
         };
       })
       .catch(() => {
-        if (mounted) {
-          requestGpsPosition(true);
-        }
+        // Stay on default Malang + Surabaya campus guide silently
       });
 
     return () => {
@@ -327,18 +319,30 @@ function CekDuluApp() {
     if (filters.city === 'Surabaya') {
       void fetchMultiCampusPlaces({
         hubs: DEFAULT_SURABAYA_HUBS,
-        regionLabel: 'Sekitar ITS & Unair',
+        regionLabel: 'Sekitar ITS, Unair, UPN & Gubeng',
         cacheKey: 'city:Surabaya:multi',
-        maxPerHub: 8,
+        maxPerHub: 10,
+        maxTotal: 15,
       });
       return;
     }
 
-    void fetchMultiCampusPlaces({
-      hubs: DEFAULT_MALANG_HUBS,
-      regionLabel: 'Sekitar UB, UM, UMM & Polinema',
-      cacheKey: 'city:Malang:multi',
-      maxPerHub: 7,
+    if (filters.city === 'Malang') {
+      void fetchMultiCampusPlaces({
+        hubs: DEFAULT_MALANG_HUBS,
+        regionLabel: 'Sekitar UB, UM, UMM, Polinema & Suhat',
+        cacheKey: 'city:Malang:multi',
+        maxPerHub: 10,
+        maxTotal: 25,
+      });
+      return;
+    }
+
+    void fetchDefaultCitiesPlaces({
+      malangHubs: DEFAULT_MALANG_HUBS,
+      surabayaHubs: DEFAULT_SURABAYA_HUBS,
+      malangTarget: 25,
+      surabayaTarget: 15,
     });
   }, [
     placesReady,
@@ -349,6 +353,7 @@ function CekDuluApp() {
     filters.city,
     fetchNearbyPlaces,
     fetchMultiCampusPlaces,
+    fetchDefaultCitiesPlaces,
   ]);
 
   const loadDirectoryData = useCallback(async () => {
@@ -434,7 +439,7 @@ function CekDuluApp() {
       if (filters.maxDistance !== null && activeDistance > filters.maxDistance) {
         return false;
       }
-      if (filters.onlyOpen && !p.isOpen) return false;
+      if (filters.onlyOpen && (p.isOpenKnown === false || !p.isOpen)) return false;
       if (filters.crowd !== 'Semua' && p.crowdLevel !== filters.crowd) return false;
       if (filters.onlyWifi && !p.hasWifi) return false;
       if (filters.onlyStudyFriendly && !p.studyFriendly) return false;
@@ -450,10 +455,24 @@ function CekDuluApp() {
     }
 
     return [...list].sort((a, b) => {
-      const rank = (p: PlaceRecord) => (p.isVerified ? 0 : 1);
-      return rank(a) - rank(b);
+      const verifiedDiff = (b.isVerified ? 1 : 0) - (a.isVerified ? 1 : 0);
+      if (verifiedDiff !== 0) return verifiedDiff;
+      const photoDiff = (b.gmapsPhotoUri ? 1 : 0) - (a.gmapsPhotoUri ? 1 : 0);
+      if (photoDiff !== 0) return photoDiff;
+      return (b.gmapsRating || 0) - (a.gmapsRating || 0);
     });
   }, [allPlaces, filters, userLocation]);
+
+  const cityCounts = useMemo(() => {
+    let malang = 0;
+    let surabaya = 0;
+    for (const p of filteredPlaces) {
+      const c = p.city.toLowerCase();
+      if (c === 'malang') malang += 1;
+      else if (c === 'surabaya') surabaya += 1;
+    }
+    return { malang, surabaya };
+  }, [filteredPlaces]);
 
   const selectedPlace = useMemo(() => {
     if (selectedPlaceId) {
@@ -798,6 +817,8 @@ function CekDuluApp() {
                     setFilters(INITIAL_FILTERS);
                   }}
                   totalResults={filteredPlaces.length}
+                  malangCount={cityCounts.malang}
+                  surabayaCount={cityCounts.surabaya}
                   activeCampusId={activeCampusHub?.id || null}
                   onSelectCampusHub={handleSelectCampusHub}
                   canSearchGoogleMaps={hasApiKey && placesReady}

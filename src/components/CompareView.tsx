@@ -71,6 +71,7 @@ export function CompareView({
                   alt={title}
                   title={title}
                   category={p.category}
+                  fallbackSeed={p.id}
                   svgTheme={p.svgTheme}
                   attribution={p.gmapsPhotoUri ? p.gmapsPhotoAttribution : undefined}
                   className="w-full h-40"
@@ -117,8 +118,20 @@ export function CompareView({
                     <div className="py-2 flex justify-between gap-2">
                       <dt className="text-[#6B5B51]">Status & Jam</dt>
                       <dd className="font-medium text-right">
-                        <span className={p.isOpen ? 'text-emerald-700' : 'text-rose-700'}>
-                          {p.isOpen ? 'Buka' : 'Tutup'}
+                        <span
+                          className={
+                            p.isOpenKnown === false
+                              ? 'text-[#6B5B51]'
+                              : p.isOpen
+                              ? 'text-emerald-700'
+                              : 'text-rose-700'
+                          }
+                        >
+                          {p.isOpenKnown === false
+                            ? 'Cek jam'
+                            : p.isOpen
+                            ? 'Buka'
+                            : 'Tutup'}
                         </span>
                         {p.openHoursToday
                           ? ` (${p.openHoursToday})`

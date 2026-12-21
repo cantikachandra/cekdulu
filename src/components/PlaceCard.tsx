@@ -50,9 +50,10 @@ export function PlaceCard({
             alt={`${displayTitle} di ${place.campusArea}`}
             title={displayTitle}
             category={place.category}
+            fallbackSeed={place.id}
             svgTheme={place.svgTheme}
             attribution={place.gmapsPhotoUri ? place.gmapsPhotoAttribution : undefined}
-            className="w-full h-44 sm:h-full"
+            className="w-full h-44 sm:h-full sm:min-h-[172px]"
           />
         </button>
 
@@ -111,8 +112,20 @@ export function PlaceCard({
                 </span>
               )}
               <span aria-hidden="true" className="text-[#D6C7B8]">|</span>
-              <span className={place.isOpen ? 'font-medium text-emerald-700' : 'font-medium text-rose-700'}>
-                {place.isOpen ? 'Buka' : 'Tutup'}
+              <span
+                className={
+                  place.isOpenKnown === false
+                    ? 'font-medium text-[#6B5B51]'
+                    : place.isOpen
+                    ? 'font-medium text-emerald-700'
+                    : 'font-medium text-rose-700'
+                }
+              >
+                {place.isOpenKnown === false
+                  ? 'Cek jam'
+                  : place.isOpen
+                  ? 'Buka'
+                  : 'Tutup'}
                 {place.openHoursToday
                   ? ` · ${place.openHoursToday}`
                   : place.openHours && !place.openHours.toLowerCase().includes('google maps')

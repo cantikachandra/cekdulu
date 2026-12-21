@@ -51,6 +51,7 @@ import type {
   StudentReport,
   WifiQuality,
 } from '../types/cekdulu';
+import { getFallbackPlaceImage } from '../lib/placeImages';
 import { PlaceMedia } from './PlaceMedia';
 
 interface PlaceDetailModalProps {
@@ -381,6 +382,7 @@ export function PlaceDetailModal({
                     alt={`${place.gmapsTitle || place.name} foto ${activePhotoIdx + 1}`}
                     title={place.gmapsTitle || place.name}
                     category={place.category}
+                    fallbackSeed={place.id}
                     svgTheme={place.svgTheme}
                     attribution={activePhoto?.attribution}
                     className="w-full h-60 md:h-full min-h-[220px]"
@@ -405,6 +407,15 @@ export function PlaceDetailModal({
                           alt={`${place.gmapsTitle || place.name} thumbnail ${idx + 1}`}
                           loading="lazy"
                           referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            const fallback = getFallbackPlaceImage(
+                              place.category,
+                              `${place.id}_${idx}`
+                            );
+                            if (e.currentTarget.src !== fallback) {
+                              e.currentTarget.src = fallback;
+                            }
+                          }}
                           className="w-full h-full object-cover"
                         />
                       </button>
@@ -456,15 +467,25 @@ export function PlaceDetailModal({
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] text-[#6B5B51]">Kebersihan</p>
+                    <p className="text-[11px] text-[#6B5B51]">
+                      {place.isFromGoogleMaps && reports.length === 0 ? 'Rating Google' : 'Kebersihan'}
+                    </p>
                     <p className="font-mono text-sm font-bold text-[#1E1611] tabular-nums mt-0.5">
-                      {computedStats.cleanliness.toFixed(1)} / 5.0
+                      {place.isFromGoogleMaps && reports.length === 0 && place.gmapsRating
+                        ? `${place.gmapsRating.toFixed(1)} / 5.0`
+                        : `${computedStats.cleanliness.toFixed(1)} / 5.0`}
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] text-[#6B5B51]">Kenyamanan</p>
+                    <p className="text-[11px] text-[#6B5B51]">
+                      {place.isFromGoogleMaps && reports.length === 0 ? 'Ulasan Google' : 'Kenyamanan'}
+                    </p>
                     <p className="font-mono text-sm font-bold text-[#1E1611] tabular-nums mt-0.5">
-                      {computedStats.comfort.toFixed(1)} / 5.0
+                      {place.isFromGoogleMaps && reports.length === 0
+                        ? place.gmapsUserRatingCount
+                          ? place.gmapsUserRatingCount.toLocaleString('id-ID')
+                          : '-'
+                        : `${computedStats.comfort.toFixed(1)} / 5.0`}
                     </p>
                   </div>
                 </div>
@@ -476,12 +497,18 @@ export function PlaceDetailModal({
                       <Clock className="w-3.5 h-3.5 text-orange-600" />
                       <span
                         className={
-                          place.isOpen
+                          place.isOpenKnown === false
+                            ? 'text-[#6B5B51] font-semibold'
+                            : place.isOpen
                             ? 'text-emerald-700 font-semibold'
                             : 'text-rose-700 font-semibold'
                         }
                       >
-                        {place.isOpen ? 'Buka Sekarang' : 'Tutup Sekarang'}
+                        {place.isOpenKnown === false
+                          ? 'Cek Jam Buka'
+                          : place.isOpen
+                          ? 'Buka Sekarang'
+                          : 'Tutup Sekarang'}
                       </span>
                       <span>
                         · {place.openHoursToday || place.openHours}
