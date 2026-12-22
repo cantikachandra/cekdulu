@@ -1,21 +1,16 @@
 import { useMemo, useState } from 'react';
 import {
   Award,
-  Check,
-  CheckCircle2,
   Compass,
-  Copy,
   Flame,
-  Gift,
   Moon,
   ShieldCheck,
-  Ticket,
   Trophy,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useGamification } from '../contexts/GamificationContext';
-import { CAMPUS_OPTIONS, REWARDS_CATALOG } from '../lib/gamification';
-import type { BadgeId, CampusName, RewardItem } from '../types/cekdulu';
+import { CAMPUS_OPTIONS } from '../lib/gamification';
+import type { BadgeId, CampusName } from '../types/cekdulu';
 
 interface CommunityHubProps {
   onGoExplore: () => void;
@@ -39,25 +34,17 @@ export function CommunityHub({ onGoExplore }: CommunityHubProps) {
   const {
     contributions,
     leaderboard,
-    myRedemptions,
     myContributions,
     myCampus,
     setMyCampus,
     myTotalXp,
-    myAvailableXp,
     myLevel,
     myStreak,
     myBadges,
-    redeemReward,
-    markRedemptionUsed,
   } = useGamification();
 
   const [period, setPeriod] = useState<'weekly' | 'monthly'>('weekly');
   const [campusFilter, setCampusFilter] = useState<'Semua' | CampusName>('Semua');
-  const [redeemingId, setRedeemingId] = useState<string | null>(null);
-  const [toast, setToast] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
-  const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   const rankedContributors = useMemo(() => {
     const now = Date.now();
@@ -126,50 +113,8 @@ export function CommunityHub({ onGoExplore }: CommunityHubProps) {
       .slice(0, 15);
   }, [contributions, leaderboard, period, campusFilter]);
 
-  async function handleRedeem(reward: RewardItem) {
-    if (!user) {
-      openAuthModal();
-      return;
-    }
-    setErrorMsg('');
-    setToast('');
-    setRedeemingId(reward.id);
-    try {
-      const created = await redeemReward(reward);
-      setToast(`Voucer berhasil ditukar! Kode: ${created.couponCode}`);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Gagal menukar voucer saat ini.'
-      );
-    } finally {
-      setRedeemingId(null);
-    }
-  }
-
-  async function handleCopyCode(code: string) {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopiedCode(code);
-      window.setTimeout(() => setCopiedCode(null), 2000);
-    } catch {
-      // Ignore clipboard permission errors
-    }
-  }
-
   return (
     <section className="space-y-6">
-      {toast && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl px-4 py-3 text-xs font-medium flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          {toast}
-        </div>
-      )}
-      {errorMsg && (
-        <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl px-4 py-3 text-xs font-medium">
-          {errorMsg}
-        </div>
-      )}
-
       {/* Contributor Profile & XP Guide */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <div className="lg:col-span-7 bg-white border border-[#EADFD3] rounded-2xl p-5 space-y-4">
@@ -186,7 +131,7 @@ export function CommunityHub({ onGoExplore }: CommunityHubProps) {
               <p className="text-xs text-[#574B43] mt-0.5">
                 {user
                   ? `${myLevel.title} · ${myContributions.length} kontribusi tercatat · Streak ${myStreak} hari`
-                  : 'Laporkan keramaian, foto menu terbaru, dan status fasilitas untuk naik level & tukar voucer.'}
+                  : 'Laporkan keramaian, foto menu terbaru, dan status fasilitas untuk naik level, membuka badges, dan masuk leaderboard.'}
               </p>
             </div>
 
@@ -220,16 +165,16 @@ export function CommunityHub({ onGoExplore }: CommunityHubProps) {
 
           {/* XP Stats */}
           <div className="grid grid-cols-3 gap-3 pt-2 border-t border-[#F3E9DD]">
-            <div className="rounded-xl bg-[#FFFBF5] border border-[#EADFD3] p-3">
-              <p className="text-[11px] text-[#6B5B51]">Total XP</p>
-              <p className="font-mono text-lg font-extrabold text-[#1E1611] tabular-nums">
+            <div className="rounded-xl bg-[#FFF4E6] border border-orange-200 p-3">
+              <p className="text-[11px] text-orange-800">Total XP</p>
+              <p className="font-mono text-lg font-extrabold text-orange-700 tabular-nums">
                 {myTotalXp}
               </p>
             </div>
-            <div className="rounded-xl bg-[#FFF4E6] border border-orange-200 p-3">
-              <p className="text-[11px] text-orange-800">Poin Siap Tukar</p>
-              <p className="font-mono text-lg font-extrabold text-orange-700 tabular-nums">
-                {myAvailableXp}
+            <div className="rounded-xl bg-[#FFFBF5] border border-[#EADFD3] p-3">
+              <p className="text-[11px] text-[#6B5B51]">Badge Terbuka</p>
+              <p className="font-mono text-lg font-extrabold text-[#1E1611] tabular-nums">
+                {myBadges.filter((b) => b.unlocked).length}/{myBadges.length}
               </p>
             </div>
             <div className="rounded-xl bg-[#FFFBF5] border border-[#EADFD3] p-3">
@@ -458,142 +403,6 @@ export function CommunityHub({ onGoExplore }: CommunityHubProps) {
                 </div>
               );
             })}
-          </div>
-        )}
-      </div>
-
-      {/* Rewards & Voucher Redemption */}
-      <div className="bg-white border border-[#EADFD3] rounded-2xl p-5 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="font-display text-base font-bold text-[#1E1611] flex items-center gap-2">
-              <Gift className="w-4 h-4 text-orange-600" />
-              Insentif &amp; Tukar Poin
-            </h3>
-            <p className="text-xs text-[#6B5B51] mt-0.5">
-              Tukarkan poin dari kontribusimu dengan voucer off-peak, kupon makan, atau merchandise kampus.
-            </p>
-          </div>
-          <span className="font-mono text-xs font-bold text-orange-800 bg-[#FFF4E6] border border-orange-200 px-3 py-1.5 rounded-xl tabular-nums">
-            Saldo: {myAvailableXp} XP
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-          {REWARDS_CATALOG.map((reward) => {
-            const canAfford = user && myAvailableXp >= reward.xpCost;
-            return (
-              <div
-                key={reward.id}
-                className="rounded-2xl border border-[#EADFD3] bg-[#FFFBF5] p-4 flex flex-col justify-between gap-3"
-              >
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="font-semibold text-orange-700">
-                      {reward.category}
-                    </span>
-                    <span className="font-mono font-bold text-[#1E1611] tabular-nums">
-                      {reward.xpCost} XP
-                    </span>
-                  </div>
-                  <h4 className="font-display text-sm font-bold text-[#1E1611]">
-                    {reward.title}
-                  </h4>
-                  <p className="text-[11px] font-medium text-[#574B43]">
-                    {reward.partnerLabel}
-                  </p>
-                  <p className="text-xs text-[#6B5B51] leading-relaxed">
-                    {reward.description}
-                  </p>
-                  <p className="text-[10px] text-[#8C7A6B]">{reward.validNote}</p>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={redeemingId === reward.id || Boolean(user && !canAfford)}
-                  onClick={() => void handleRedeem(reward)}
-                  className={`w-full min-h-[38px] rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                    !user
-                      ? 'bg-orange-600 text-white hover:bg-orange-700'
-                      : canAfford
-                      ? 'bg-orange-600 text-white hover:bg-orange-700'
-                      : 'bg-[#EFE3D5] text-[#8C7A6B] cursor-not-allowed'
-                  }`}
-                >
-                  {redeemingId === reward.id
-                    ? 'Menukar...'
-                    : !user
-                    ? 'Masuk untuk Tukar'
-                    : canAfford
-                    ? `Tukar ${reward.xpCost} XP`
-                    : `Butuh ${reward.xpCost - myAvailableXp} XP lagi`}
-                </button>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* My Active Vouchers */}
-        {user && myRedemptions.length > 0 && (
-          <div className="pt-4 border-t border-[#F3E9DD] space-y-3">
-            <h4 className="font-display text-sm font-bold text-[#1E1611] flex items-center gap-1.5">
-              <Ticket className="w-4 h-4 text-orange-600" />
-              Voucer Saya ({myRedemptions.length})
-            </h4>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {myRedemptions.map((v) => (
-                <div
-                  key={v.id}
-                  className={`rounded-xl border p-3.5 flex items-center justify-between gap-3 ${
-                    v.status === 'aktif'
-                      ? 'bg-emerald-50/50 border-emerald-200'
-                      : 'bg-neutral-50 border-neutral-200 opacity-75'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-[#1E1611] truncate">
-                      {v.rewardTitle}
-                    </p>
-                    <p className="text-[11px] text-[#6B5B51] truncate">{v.partnerLabel}</p>
-                    <p className="font-mono text-xs font-extrabold text-orange-800 mt-1">
-                      {v.couponCode}
-                    </p>
-                  </div>
-                  <div className="flex flex-col gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyCode(v.couponCode)}
-                      className="px-2.5 py-1 rounded-lg border border-[#EADFD3] bg-white text-[11px] font-medium text-[#1E1611] inline-flex items-center justify-center gap-1 cursor-pointer"
-                    >
-                      {copiedCode === v.couponCode ? (
-                        <>
-                          <Check className="w-3 h-3 text-emerald-600" />
-                          Disalin
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3 h-3" />
-                          Salin
-                        </>
-                      )}
-                    </button>
-                    {v.status === 'aktif' ? (
-                      <button
-                        type="button"
-                        onClick={() => void markRedemptionUsed(v.id)}
-                        className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold cursor-pointer hover:bg-emerald-700"
-                      >
-                        Pakai
-                      </button>
-                    ) : (
-                      <span className="text-[10px] text-center font-medium text-[#6B5B51]">
-                        Terpakai
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
           </div>
         )}
       </div>

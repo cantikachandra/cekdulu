@@ -92,7 +92,7 @@ function CekDuluApp() {
     retryActiveSearch,
   } = useGooglePlaces();
 
-  const { getPlaceCrowdAggregation, myAvailableXp } = useGamification();
+  const { getPlaceCrowdAggregation, myTotalXp } = useGamification();
 
   const [quotaExceeded, setQuotaExceeded] = useState(false);
   const [studentTab, setStudentTab] = useState<StudentTab>('explore');
@@ -829,8 +829,8 @@ function CekDuluApp() {
                 >
                   <Trophy className="w-3.5 h-3.5 text-orange-600" />
                   <span>
-                    Komunitas &amp; Reward
-                    {user && myAvailableXp > 0 ? ` · ${myAvailableXp} XP` : ''}
+                    Komunitas &amp; Leaderboard
+                    {user && myTotalXp > 0 ? ` · ${myTotalXp} XP` : ''}
                   </span>
                 </button>
               </div>
@@ -1064,7 +1064,7 @@ function CekDuluApp() {
               <Suspense
                 fallback={
                   <div className="bg-white border border-[#EADFD3] rounded-2xl p-6 text-sm text-[#6B5B51]">
-                    Memuat Komunitas &amp; Reward...
+                    Memuat Komunitas &amp; Leaderboard...
                   </div>
                 }
               >

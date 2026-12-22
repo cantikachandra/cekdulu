@@ -357,7 +357,7 @@ export function PlaceContributePanel({
       {!user && (
         <div className="bg-[#FFF7ED] border border-orange-200 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <p className="text-xs text-[#574B43]">
-            Masuk untuk berkontribusi, mengumpulkan <strong>XP</strong>, membuka <strong>Badge</strong>, dan menukar voucer diskon mitra.
+            Masuk untuk berkontribusi, mengumpulkan <strong>XP</strong>, membuka <strong>Badge</strong>, dan tampil di leaderboard kampus.
           </p>
           <button
             type="button"
